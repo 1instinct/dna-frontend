@@ -12,6 +12,8 @@ import { cn } from "@lib/utils";
 import constants from "@utilities/constants";
 import { MediaItem, staticMedia } from "@lib/productMedia";
 import { ProductMedia } from "@components/ProductMedia";
+import { OutboundLink } from "@components/OutboundLink";
+import { outboundOf } from "@lib/outbound";
 
 // Shown when a product has no media at all.
 export const CardMediaPlaceholder: React.FC = () => (
@@ -70,6 +72,7 @@ export const ProductCard = ({
 
   const isFavorited = !!favoriteCheck?.is_favorited;
   const name: string = item.attributes.name;
+  const outbound = outboundOf(item, "grid");
   // Swatches are colour only; screen readers get the option names instead.
   const colorNames = (opts || [])
     .map((opt: { attributes?: { name?: string } }) => opt?.attributes?.name)
@@ -116,19 +119,27 @@ export const ProductCard = ({
 
         {/* Quick Add Overlay: shown on hover, and on keyboard focus too */}
         <div className="absolute inset-x-0 bottom-0 z-10 translate-y-full bg-gradient-to-t from-black/60 to-transparent p-3 pt-8 transition-transform duration-300 ease-expo-out group-focus-within:translate-y-0 group-hover:translate-y-0">
-          <button
-            type="button"
-            onClick={() =>
-              handleAddToCart({
-                variant_id: item.relationships.default_variant.data.id,
-                quantity: 1
-              })
-            }
-            className="flex w-full items-center justify-center gap-2 rounded-md bg-brand px-4 py-2.5 font-title text-sm font-medium text-white transition-colors hover:bg-brand/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-          >
-            <ShoppingCart className="h-4 w-4" />
-            Add to Cart<span className="sr-only">: {name}</span>
-          </button>
+          {outbound ? (
+            <OutboundLink
+              outbound={outbound}
+              productName={name}
+              className="flex w-full items-center justify-center gap-2 rounded-md bg-brand px-4 py-2.5 font-title text-sm font-medium text-white transition-colors hover:bg-brand/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() =>
+                handleAddToCart({
+                  variant_id: item.relationships.default_variant.data.id,
+                  quantity: 1
+                })
+              }
+              className="flex w-full items-center justify-center gap-2 rounded-md bg-brand px-4 py-2.5 font-title text-sm font-medium text-white transition-colors hover:bg-brand/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              <ShoppingCart className="h-4 w-4" />
+              Add to Cart<span className="sr-only">: {name}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -165,8 +176,15 @@ export const ProductCard = ({
         </div>
         <div className="flex flex-col items-end">
           <span className="font-title text-sm font-semibold text-foreground">
-            ${item.attributes.price}
+            {outbound && !outbound.showPrice
+              ? outbound.merchant
+              : `$${item.attributes.price}`}
           </span>
+          {outbound && (
+            <span className="font-body text-xs text-muted-foreground">
+              Affiliate link
+            </span>
+          )}
         </div>
       </div>
     </div>

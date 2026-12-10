@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useMutation, useQueryClient } from "react-query";
 import { addItemToCart } from "@hooks/useCart";
 import { QueryKeys } from "@hooks/queryKeys";
+import { outboundOf } from "@lib/outbound";
+import { OutboundLink } from "@components/OutboundLink";
 
 interface ProductMiniCardProps {
   product: any;
@@ -29,6 +31,7 @@ export const ProductMiniCard: React.FC<ProductMiniCardProps> = ({
     }
   };
 
+  const outbound = outboundOf(product, "stream");
   const imageUrl = product.attributes.images?.[0]?.url;
 
   // The product name is the card's link; its ::after covers the card so the whole card stays
@@ -58,17 +61,30 @@ export const ProductMiniCard: React.FC<ProductMiniCardProps> = ({
           </Link>
         </h3>
         <div className="my-1 text-base font-bold text-brand">
-          ${product.attributes.price}
+          {(!outbound || outbound.showPrice) && `$${product.attributes.price}`}
+          {outbound && (
+            <span className="block text-xs font-normal text-white/80">
+              Affiliate link
+            </span>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={handleAddToCart}
-          disabled={addToCart.isLoading}
-          aria-describedby={nameId}
-          className="relative z-[1] w-full rounded bg-brand px-3 py-1.5 text-xs font-semibold text-white transition-all hover:bg-brand/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {addToCart.isLoading ? "Adding..." : "Add to Cart"}
-        </button>
+        {outbound ? (
+          <OutboundLink
+            outbound={outbound}
+            productName={product.attributes.name}
+            className="relative z-[1] w-full rounded bg-brand px-3 py-1.5 text-xs font-semibold text-white transition-all hover:bg-brand/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={handleAddToCart}
+            disabled={addToCart.isLoading}
+            aria-describedby={nameId}
+            className="relative z-[1] w-full rounded bg-brand px-3 py-1.5 text-xs font-semibold text-white transition-all hover:bg-brand/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {addToCart.isLoading ? "Adding..." : "Add to Cart"}
+          </button>
+        )}
       </div>
     </div>
   );
