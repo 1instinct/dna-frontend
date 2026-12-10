@@ -37,6 +37,8 @@ import { buildGallery } from "../../lib/productMedia";
 import { digitalKindOf } from "../../lib/digitalKinds";
 import { DigitalBlock } from "./DigitalBlock";
 import constants from "../../utilities/constants";
+import { outboundOf } from "../../lib/outbound";
+import { OutboundDisclosure, OutboundLink } from "../OutboundLink";
 import { productArrowDirection } from "../../lib/arrowKeyNav";
 
 interface RetailProductDetailsProps {
@@ -302,6 +304,7 @@ export const RetailProductDetails = ({
 
   if (isSuccess) {
     const isFavorited = favoriteCheck?.is_favorited;
+    const outbound = outboundOf(thisProduct?.data, "product");
 
     return (
       <Layout>
@@ -404,9 +407,11 @@ export const RetailProductDetails = ({
                 <hr className="my-6 border-border/30" />
 
                 {/* Price */}
-                <div className="font-title text-3xl font-bold text-foreground">
-                  ${thisProduct?.data?.attributes?.price}
-                </div>
+                {(!outbound || outbound.showPrice) && (
+                  <div className="font-title text-3xl font-bold text-foreground">
+                    ${thisProduct?.data?.attributes?.price}
+                  </div>
+                )}
 
                 {/* Color Select */}
                 {productColors && productColors.length > 0 && (
@@ -457,13 +462,24 @@ export const RetailProductDetails = ({
                 )}
 
                 {/* Add to Cart */}
-                <button
-                  type="button"
-                  onClick={() => handleAddToCart(addItem)}
-                  className="mt-6 w-full rounded-xl bg-brand px-8 py-4 font-title text-base font-semibold uppercase tracking-wider text-white transition-all hover:bg-brand/90 hover:-translate-y-px hover:shadow-lg active:translate-y-0 ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  Add to Cart
-                </button>
+                {outbound ? (
+                  <>
+                    <OutboundLink
+                      outbound={outbound}
+                      productName={thisProduct?.data?.attributes?.name || ""}
+                      className="mt-6 w-full rounded-xl bg-brand px-8 py-4 font-title text-base font-semibold uppercase tracking-wider text-white transition-all hover:bg-brand/90 hover:-translate-y-px hover:shadow-lg active:translate-y-0 ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    />
+                    <OutboundDisclosure className="mt-3 text-center" />
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleAddToCart(addItem)}
+                    className="mt-6 w-full rounded-xl bg-brand px-8 py-4 font-title text-base font-semibold uppercase tracking-wider text-white transition-all hover:bg-brand/90 hover:-translate-y-px hover:shadow-lg active:translate-y-0 ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  >
+                    Add to Cart
+                  </button>
+                )}
 
                 {/* Product Properties */}
                 {productProperties && productProperties.length > 0 && (
