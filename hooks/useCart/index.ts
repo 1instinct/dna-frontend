@@ -4,6 +4,12 @@ import { useQuery } from "react-query";
 import { spreeClient } from "@config/spree";
 import { QueryKeys } from "@hooks/queryKeys";
 import constants from "@utilities/constants";
+import { attachRefToOrder } from "../../lib/affiliate/attach";
+import {
+  cartLineSlugs,
+  findUnavailableSlugs,
+  unavailableCartLines
+} from "../../lib/cartAvailability";
 
 export const showCart = async () => {
   const storage = (await import("../../config/storage")).default;
@@ -122,7 +128,14 @@ export const addItemToCart = async (item: AddItem) => {
 
     if (response.isSuccess()) {
       constants.IS_DEBUG && console.log("ADD ITEM SUCCESSFUL");
-      return response.success();
+      const cart = response.success();
+      // Fire-and-forget: a referral code must never hold up or fail the add.
+      void attachRefToOrder({
+        bearerToken: token.access_token,
+        orderToken: cart.data?.attributes?.token,
+        orderNumber: cart.data?.attributes?.number
+      });
+      return cart;
     } else {
       constants.IS_DEBUG && console.log("ADD ITEM FAILED");
       throw new Error(response.fail().message);
@@ -157,7 +170,12 @@ export const addItemToCart = async (item: AddItem) => {
 
   if (response.isSuccess()) {
     constants.IS_DEBUG && console.log("ADD ITEM SUCCESSFUL");
-    return response.success();
+    const cart = response.success();
+    void attachRefToOrder({
+      orderToken,
+      orderNumber: cart.data?.attributes?.number
+    });
+    return cart;
   } else {
     constants.IS_DEBUG && console.log("ADD ITEM FAILED");
     throw new Error(response.fail().message);
@@ -233,6 +251,23 @@ export const updateItemQuantity = async (itemId: string, quantity: number) => {
   } else {
     throw new Error(response.fail().message);
   }
+};
+
+/** The lines in this cart that can't be bought (see lib/cartAvailability). */
+export const useUnavailableCartLines = (
+  cart: Parameters<typeof cartLineSlugs>[0]
+) => {
+  const slugs = cartLineSlugs(cart);
+  // Under the CART key, so any change to the cart asks again.
+  const { data } = useQuery(
+    [QueryKeys.CART, "availability", slugs.join(",")],
+    () =>
+      findUnavailableSlugs(slugs, {
+        baseUrl: process.env.NEXT_PUBLIC_SPREE_API_URL || ""
+      }),
+    { enabled: slugs.length > 0, staleTime: 30000, retry: false }
+  );
+  return unavailableCartLines(cart, data);
 };
 
 // export const useCart = () => {

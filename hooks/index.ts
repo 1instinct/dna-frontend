@@ -20,3 +20,5 @@ export * from "./useReviews";
 export * from "./useStoreReviews";
 export * from "./useQuestions";
 export * from "./useWholesaleMode";
+export * from "./useAppPresence";
+export * from "./useFeaturedProducts";

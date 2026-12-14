@@ -5,9 +5,12 @@
  *
  * - Builds `${NEXT_PUBLIC_SPREE_API_URL}/api/v1${path}` plus a query string
  *   (arrays become `key[]=a&key[]=b`).
- * - Always sends `X-Spree-Token`; adds `Authorization: Bearer` when a user
- *   token exists (`auth: "required"` throws a 401 `DnaApiError` without one)
- *   and `X-Review-Token` when given.
+ * - Sends no Spree storefront key: that key is server-only
+ *   (`SPREE_ACCESS_TOKEN`, lib/server/spreeServer.ts) and the review endpoints
+ *   don't need it. Adds `Authorization: Bearer` when a user token exists
+ *   (`auth: "required"` throws a 401 `DnaApiError` without one) and
+ *   `X-Review-Token` when given. Server callers may add headers (dnaAdminFetch
+ *   sends the admin service key as `X-Spree-Token`).
  * - Unwraps the `{ response_code, response_message, response_data }` envelope
  *   when present, otherwise returns the parsed JSON.
  * - Safe to import server-side: the localStorage token is only read in the
@@ -197,8 +200,7 @@ export async function dnaFetch<T>(
   } = options;
 
   const headers: Record<string, string> = {
-    Accept: "application/json",
-    "X-Spree-Token": process.env.NEXT_PUBLIC_SPREE_ACCESS_TOKEN || ""
+    Accept: "application/json"
   };
 
   if (auth !== "none") {

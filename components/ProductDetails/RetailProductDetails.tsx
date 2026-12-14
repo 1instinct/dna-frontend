@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/router";
 import Head from "next/head";
-import { Heart } from "lucide-react";
+import { Heart, ImageIcon } from "lucide-react";
 import { cn } from "@lib/utils";
 import {
   fetchVariants,
@@ -25,24 +25,24 @@ import * as tracking from "../../config/tracking";
 import Featured from "../Home/Featured";
 import { ProductList } from "../ProductList";
 import { FourOhFour } from "../404/FourOhFour";
+import { ServiceUnavailable } from "../404/ServiceUnavailable";
+import { isProductNotFoundError } from "../../lib/productVisibility";
 import { useMediaQuery } from "react-responsive";
 import homeData from "../Home/home.json";
 import { useProductFeed } from "../../hooks/useProductFeed";
 import { useRecentlyViewed } from "../../hooks/useRecentlyViewed";
 import { RecentlyViewed } from "../RecentlyViewed";
-import {
-  Carousel,
-  CarouselContent,
-  CarouselItem,
-  CarouselPrevious,
-  CarouselNext
-} from "@components/ui";
+import { ProductGallery } from "./ProductGallery";
+import { buildGallery } from "../../lib/productMedia";
+import { digitalKindOf } from "../../lib/digitalKinds";
+import { DigitalBlock } from "./DigitalBlock";
 import constants from "../../utilities/constants";
 import { ProductJsonLd, RatingSummary, ReviewsSection } from "../Reviews";
+import { productArrowDirection } from "../../lib/arrowKeyNav";
 
 interface RetailProductDetailsProps {
   wholesale?: boolean;
-  /** Set by pages/[productSlug].tsx getServerSideProps (matches the SSR cache keys). */
+  /** Set by pages/[slug].tsx getServerSideProps (matches the SSR cache keys). */
   productSlug?: string;
   [key: string]: any;
 }
@@ -70,7 +70,15 @@ export const RetailProductDetails = ({
     ? defaultVariantData[0]?.id || ""
     : defaultVariantData?.id || "";
   const { data: favoriteCheck } = useCheckFavorite(defaultVariantId, !!user);
+  // Digital products carry `digital_kind`: the page adds a download block.
+  const digitalKind = digitalKindOf(thisProduct?.data);
   const toggleFavorite = useToggleFavorite();
+  // Gallery: product videos first, then images in position order.
+  const galleryItems = thisProduct?.data
+    ? buildGallery(thisProduct.data as any, thisProduct.included as any, {
+        baseUrl: process.env.NEXT_PUBLIC_SPREE_API_URL || ""
+      })
+    : [];
   const productImgs =
     thisProduct &&
     thisProduct?.included?.filter((e: any) => e["type"] === "image");
@@ -201,42 +209,20 @@ export const RetailProductDetails = ({
   });
 
   const handleKeyPress = (event: KeyboardEvent) => {
-    const thisProductId = thisProduct?.data?.id;
-    const productId: number = parseInt(`${thisProductId}`);
-    const { key } = event;
-
-    switch (key) {
-      case "ArrowLeft":
-        const prevProductId = productId - 1;
-        if (randomNextProductId) {
-          fetchProduct(`${prevProductId}`)
-            .then((nextProduct) => {
-              router.push(`/${nextProduct?.data?.attributes?.slug}`);
-            })
-            .catch(() => {
-              fetchProduct(randomNextProductId).then((nextProduct) => {
-                router.push(`/${nextProduct?.data?.attributes?.slug}`);
-              });
-            });
-        }
-        break;
-      case "ArrowRight":
-        const nextProductId = productId + 1;
-        if (randomNextProductId) {
-          fetchProduct(`${nextProductId}`)
-            .then((nextProduct) => {
-              router.push(`/${nextProduct?.data?.attributes?.slug}`);
-            })
-            .catch(() => {
-              fetchProduct(randomNextProductId).then((nextProduct) => {
-                router.push(`/${nextProduct?.data?.attributes?.slug}`);
-              });
-            });
-        }
-        break;
-      default:
-        break;
-    }
+    // Left / Right step through products, but not while focus is in a field,
+    // a slider or a carousel, or a dialog (the gallery lightbox) is open.
+    const direction = productArrowDirection(event, document);
+    if (!direction || !randomNextProductId) return;
+    const productId: number = parseInt(`${thisProduct?.data?.id}`);
+    fetchProduct(`${productId + direction}`)
+      .then((nextProduct) => {
+        router.push(`/${nextProduct?.data?.attributes?.slug}`);
+      })
+      .catch(() => {
+        fetchProduct(randomNextProductId).then((nextProduct) => {
+          router.push(`/${nextProduct?.data?.attributes?.slug}`);
+        });
+      });
   };
 
   useEffect(() => {
@@ -310,6 +296,16 @@ export const RetailProductDetails = ({
     );
   }
 
+  // Checked before the data: a refetch that fails keeps the old product in
+  // `thisProduct`, and a product hidden since then must not stay on screen.
+  if (isError && !isProductNotFoundError(productError)) {
+    return (
+      <Layout>
+        <ServiceUnavailable />
+      </Layout>
+    );
+  }
+
   if (isError || !thisProduct) {
     return <FourOhFour />;
   }
@@ -330,53 +326,27 @@ export const RetailProductDetails = ({
         <div className="section-container py-8">
           {/* Product Layout */}
           <div className="flex flex-col gap-8 md:flex-row md:gap-12">
-            {/* Image Carousel */}
+            {/* Media gallery */}
             <div className="w-full md:w-1/2">
-              <Carousel className="w-full">
-                <CarouselContent>
-                  {productImgs && productImgs.length > 0 ? (
-                    productImgs.map((image: any, index: number) => {
-                      const imgUrl = image.attributes.styles?.filter(
-                        (e: any) => e["width"] == "600"
-                      )[0]?.url;
-                      const imgSrc = `${process.env.NEXT_PUBLIC_SPREE_API_URL}${imgUrl}`;
-                      return (
-                        <CarouselItem key={`image-${index}`}>
-                          <div className="aspect-square overflow-hidden rounded-xl bg-muted">
-                            <img
-                              src={imgSrc}
-                              alt={`${
-                                thisProduct?.data?.attributes?.name
-                              } - Image ${index + 1}`}
-                              className="h-full w-full object-cover"
-                            />
-                          </div>
-                        </CarouselItem>
-                      );
-                    })
-                  ) : (
-                    <CarouselItem>
-                      <div className="flex aspect-square items-center justify-center rounded-xl bg-muted">
-                        <Loading />
-                      </div>
-                    </CarouselItem>
-                  )}
-                </CarouselContent>
-                {productImgs && productImgs.length > 1 && (
-                  <>
-                    <CarouselPrevious className="left-3" />
-                    <CarouselNext className="right-3" />
-                  </>
-                )}
-              </Carousel>
+              {galleryItems.length > 0 ? (
+                <ProductGallery items={galleryItems} />
+              ) : (
+                // No media: a static panel rather than a spinner.
+                <div className="flex aspect-square items-center justify-center rounded-xl bg-muted">
+                  <ImageIcon
+                    className="h-12 w-12 text-muted-foreground/40"
+                    aria-hidden
+                  />
+                </div>
+              )}
             </div>
 
             {/* Product Info */}
             <div className="w-full md:w-1/2">
               <div className="max-w-lg">
-                <h2 className="font-title text-2xl font-semibold text-foreground md:text-3xl">
+                <h1 className="font-title text-2xl font-semibold text-foreground md:text-3xl">
                   {thisProduct?.data?.attributes?.name}
-                </h2>
+                </h1>
                 <RatingSummary
                   attributes={thisProduct?.data?.attributes}
                   productId={productSlug}
@@ -385,9 +355,11 @@ export const RetailProductDetails = ({
 
                 {/* Favorite Button */}
                 <button
+                  type="button"
                   onClick={handleToggleFavorite}
                   className={cn(
                     "mt-4 flex items-center gap-2 rounded-lg border px-5 py-2.5 font-body text-sm transition-all hover:-translate-y-px active:translate-y-0",
+                    "ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                     isFavorited
                       ? "border-brand bg-brand text-white hover:bg-brand/90"
                       : "border-border bg-transparent text-foreground hover:border-brand hover:text-brand"
@@ -401,13 +373,20 @@ export const RetailProductDetails = ({
 
                 {/* Color Swatches */}
                 {productColors && productColors.length > 0 && (
-                  <div className="mt-6 flex items-center gap-2">
+                  <div
+                    role="group"
+                    aria-label="Color"
+                    className="mt-6 flex items-center gap-2"
+                  >
                     {productColors.map((option: any, index: number) => (
                       <button
                         key={`variant-${index}`}
+                        type="button"
                         onClick={() => setSelectedColor(option.id)}
+                        aria-pressed={selectedColor === option.id}
                         className={cn(
                           "h-8 w-8 rounded-full border-2 transition-all",
+                          "ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                           selectedColor === option.id
                             ? "border-brand scale-110"
                             : "border-border hover:border-foreground"
@@ -426,6 +405,18 @@ export const RetailProductDetails = ({
                   {thisProduct?.data?.attributes?.description}
                 </p>
 
+                {digitalKind && (
+                  <DigitalBlock
+                    slug={thisProduct?.data?.attributes?.slug || ""}
+                    kind={digitalKind}
+                    variantId={String(defaultVariantId)}
+                    free={
+                      parseFloat(thisProduct?.data?.attributes?.price) === 0
+                    }
+                    signedIn={!!user}
+                  />
+                )}
+
                 <hr className="my-6 border-border/30" />
 
                 {/* Price */}
@@ -436,6 +427,7 @@ export const RetailProductDetails = ({
                 {/* Color Select */}
                 {productColors && productColors.length > 0 && (
                   <select
+                    aria-label="Color"
                     value={selectedColor}
                     onChange={(e) => setSelectedColor(e.target.value)}
                     className="mt-4 w-full cursor-pointer rounded-lg border border-border bg-background px-4 py-3 font-body text-sm text-foreground transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
@@ -451,15 +443,24 @@ export const RetailProductDetails = ({
 
                 {/* Size Selection */}
                 {productSizes && productSizes.length > 0 && (
-                  <div className="mt-4 flex flex-wrap gap-2">
+                  <div
+                    role="group"
+                    aria-label="Size"
+                    className="mt-4 flex flex-wrap gap-2"
+                  >
                     {productSizes.map((size: any, index: number) => (
                       <button
                         key={`size-${index}`}
+                        type="button"
                         onClick={() =>
                           setSelectedSize(size.attributes.presentation)
                         }
+                        aria-pressed={
+                          selectedSize === size.attributes.presentation
+                        }
                         className={cn(
                           "rounded-lg border px-5 py-2.5 font-title text-sm transition-all",
+                          "ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                           selectedSize === size.attributes.presentation
                             ? "border-brand bg-brand text-white"
                             : "border-border bg-transparent text-foreground hover:border-brand"
@@ -473,8 +474,9 @@ export const RetailProductDetails = ({
 
                 {/* Add to Cart */}
                 <button
+                  type="button"
                   onClick={() => handleAddToCart(addItem)}
-                  className="mt-6 w-full rounded-xl bg-brand px-8 py-4 font-title text-base font-semibold uppercase tracking-wider text-white transition-all hover:bg-brand/90 hover:-translate-y-px hover:shadow-lg active:translate-y-0"
+                  className="mt-6 w-full rounded-xl bg-brand px-8 py-4 font-title text-base font-semibold uppercase tracking-wider text-white transition-all hover:bg-brand/90 hover:-translate-y-px hover:shadow-lg active:translate-y-0 ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   Add to Cart
                 </button>
@@ -482,9 +484,9 @@ export const RetailProductDetails = ({
                 {/* Product Properties */}
                 {productProperties && productProperties.length > 0 && (
                   <div className="mt-8 text-left">
-                    <h3 className="mb-3 font-title text-base font-semibold text-foreground">
+                    <h2 className="mb-3 font-title text-base font-semibold text-foreground">
                       Product Info
-                    </h3>
+                    </h2>
                     <div className="space-y-1.5">
                       {productProperties.map((property: any, index: number) => (
                         <div

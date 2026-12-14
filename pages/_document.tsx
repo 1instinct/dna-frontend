@@ -13,6 +13,7 @@ import {
 import * as React from "react";
 import * as tracking from "../config/tracking";
 import * as constants from "../utilities/constants";
+import { robotsContent } from "../lib/productVisibility";
 
 const withResponsiveContext = (App: any, req: any) => {
   const contextValue = (() => {
@@ -24,7 +25,7 @@ const withResponsiveContext = (App: any, req: any) => {
     const isMobile = device.type === "mobile";
     return { width: isMobile ? 767 : 768 };
   })();
-  return (props: any) =>
+  const WithResponsiveContext = (props: any) =>
     typeof window !== "undefined" ? (
       <App {...props} />
     ) : (
@@ -36,6 +37,8 @@ const withResponsiveContext = (App: any, req: any) => {
         </ResponsiveContext.Provider>
       ) as React.ReactElement)
     );
+  WithResponsiveContext.displayName = "WithResponsiveContext";
+  return WithResponsiveContext;
 };
 
 class MyDocument extends Document {
@@ -52,9 +55,14 @@ class MyDocument extends Document {
     return initialProps;
   }
   render() {
-    // Review link pages carry a secret token in the URL: GA gets a redacted URL, and the
-    // Facebook pixel and CRM tracker don't load at all (config/tracking.ts).
-    const privatePage = tracking.isPrivatePage(this.props.__NEXT_DATA__.page);
+    const { page, props: nextProps } = this.props.__NEXT_DATA__;
+    // Review link pages carry a secret token in the URL: GA gets a redacted URL, the
+    // Facebook pixel and CRM tracker don't load at all (config/tracking.ts), and the
+    // page is never indexed.
+    const privatePage = tracking.isPrivatePage(page);
+    const robots = privatePage
+      ? "noindex"
+      : robotsContent(page, nextProps?.pageProps);
     const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://instinct.is";
     const siteTitle =
       process.env.NEXT_PUBLIC_PAGE_TITLE ||
@@ -102,12 +110,12 @@ class MyDocument extends Document {
       `;
 
     return (
-      <Html>
+      <Html lang={process.env.NEXT_PUBLIC_SITE_LANG || "en"}>
         <Head>
           <meta charSet="utf-8" />
           <meta name="description" content={siteDesc} />
           <meta name="keywords" content="" />
-          <meta name="robots" content="noodp" />
+          <meta name="robots" content={robots} />
           <meta property="og:locale" content="en_US" />
           <meta property="og:type" content="website" />
           <meta property="og:title" content={siteTitle} />
@@ -205,6 +213,7 @@ class MyDocument extends Document {
                 <img
                   height="1"
                   width="1"
+                  alt=""
                   style={{ display: "none" }}
                   src={`https://www.facebook.com/tr?id=${tracking.FB_PIXEL_ID}&ev=PageView&noscript=1`}
                 />

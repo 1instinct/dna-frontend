@@ -5,7 +5,7 @@
 
 ## Auth and scope
 
-- Every request sends `X-Spree-Token` (the storefront key), as all dna-frontend calls do.
+- No storefront key is needed: every endpoint here skips Spree's API key check. dna-frontend keeps that key server-side (`SPREE_ACCESS_TOKEN`), so browser calls send no `X-Spree-Token`; the M7 service endpoints take the admin service key in it instead.
 - `scope` = `retail` (default) · `all` · `wholesale`.
   - `all` and `wholesale` require `Authorization: Bearer <user token>` for a user with the `wholesale` or `admin` role. Otherwise the response is **403** `{ "error": "Wholesale reviews are only available to wholesale accounts" }`.
   - The `X-Spree-Token` key never counts as a wholesale viewer, whoever owns it.
@@ -272,7 +272,7 @@ The "How's your order?" email links to the storefront page `/review/[token]`. Th
 }
 ```
 
-- No auth beyond `X-Spree-Token`.
+- No auth: the token in the URL is the credential.
 - The first successful GET sets the request's `opened_at`. Later GETs don't change it.
 - `items` holds the order's shipped products, one entry per product. `existing_review` uses the "own review" shape (M2) or is `null`.
 - `display_name` is the default name for new reviews, for example "Maya R.".

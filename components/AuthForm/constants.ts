@@ -20,10 +20,7 @@ export const SignupSchema = Yup.object().shape({
         return this.parent.password === value;
       }
     )
-    .required("Required"),
-  phoneNumber: Yup.string()
-    .matches(/^\(\d{3}\) \d{3}-\d{4}$/, "Please enter a valid phone number")
-    .required("Phone number is required")
+    .required("Required")
 });
 
 export const LoginSchema = Yup.object().shape({
@@ -49,8 +46,7 @@ export const signupForm = {
   fields: {
     email: "",
     password: "",
-    passwordConfirm: "",
-    phoneNumber: ""
+    passwordConfirm: ""
   },
   validate: SignupSchema
 };
@@ -61,7 +57,9 @@ export const resetPasswordForm = {
     email: ""
   },
   validate: ForgotPasswordSchema,
-  onSubmit: async (values: { email: string }) => {}
+  onSubmit: async (values: { email: string }) => {
+    // Placeholder: the form component supplies the real submit handler.
+  }
 };
 
 export const updatePasswordForm = {
@@ -70,7 +68,9 @@ export const updatePasswordForm = {
     email: ""
   },
   validate: ForgotPasswordSchema,
-  onSubmit: async () => {}
+  onSubmit: async () => {
+    // Placeholder: the form component supplies the real submit handler.
+  }
 };
 
 export const updateEmailForm = {
@@ -79,5 +79,7 @@ export const updateEmailForm = {
     email: ""
   },
   validate: ForgotPasswordSchema,
-  onSubmit: async () => {}
+  onSubmit: async () => {
+    // Placeholder: the form component supplies the real submit handler.
+  }
 };

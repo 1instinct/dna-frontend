@@ -1,17 +1,17 @@
 # Reviews launch checklist
 
-Everything ships switched off. Work down this list once per store (DNA, Beeper, …). Kept in all
-four repos: `dna-admin`, `dna-frontend`, `Beeper-Admin`, `Beeper-Frontend` (`docs/`).
+Everything ships switched off. Work down this list once per store built on DNA. Kept in both
+boilerplates (`dna-admin`, `dna-frontend`, under `docs/`); a fork keeps its own copy with its real values.
 
 ## 1. Admin app: deploy and environment
 
 | Variable | Example | Why |
 |---|---|---|
-| `ADMIN_URL` | `https://admin.beeper.buzz` | This admin's public address (with https). Email images, the store logo, the email background and review photo URLs use it. Without it, emails go out with no images. |
-| `SITE_URL` | `https://beeper.buzz` | The storefront. Review email links go to `$SITE_URL/review/<token>`. |
-| `ALLOWED_ORIGINS` | `https://beeper.buzz,https://www.beeper.buzz` | CORS for storefronts that call the admin from the browser. Beeper proxies `/api/v1` through its own domain, so it only needs this for other clients. |
+| `ADMIN_URL` | `https://admin.example.com` | This admin's public address (with https). Email images, the store logo, the email background and review photo URLs use it. Without it, emails go out with no images. |
+| `SITE_URL` | `https://example.com` | The storefront. Review email links go to `$SITE_URL/review/<token>`. |
+| `ALLOWED_ORIGINS` | `https://example.com,https://www.example.com` | CORS for storefronts that call the admin from the browser. A storefront that proxies `/api/v1` through its own domain only needs this for other clients. |
 | `MAILGUN_HOST` / `_PORT` / `_USER` / `_PASS` | (existing) | Review emails send through the existing mail setup. |
-| `MODERATION_EMAIL` | `moderation@beeper.buzz` | Optional. Gets an email when a customer reports a review. |
+| `MODERATION_EMAIL` | `moderation@example.com` | Optional. Gets an email when a customer reports a review. |
 | `INTERNAL_CRON_SECRET` | a long random string (`openssl rand -hex 32`) | AI summaries (M7). The hourly task sends it when it asks the storefront to write summaries. It must match the storefront's value. |
 
 Then:
@@ -26,12 +26,11 @@ Then:
 
 - [ ] **Configurations › Stores › (your store)**: fill in the following. Every email reads them.
   - Name and mail-from address.
-  - **Mailer logo**: a PNG on a transparent background. Beeper's emails put it on a dark badge, DNA's on a white one.
+  - **Mailer logo**: a PNG on a transparent background. It sits on the badge colour set in `config/email_theme.yml` (white by default).
   - Address, customer support email, and Instagram/Facebook/X handles. These go in the email footer.
 - [ ] **Reviews › Review questions**: add the questions you want, then assign them to categories (none = every product). Examples:
   - Fit: two-ended, "Runs small" ↔ "Runs large", for clothing.
   - Quality: 1–5 scale.
-  - Sound: 1–5 scale, for Beeper devices.
 - [ ] **Reviews › Review settings**:
   - [ ] **Reviews on**: tick it. This is the master switch.
   - [ ] Auto-publish: on (default). Reviews with links, contact details or blocked words still wait for a person.
@@ -51,11 +50,10 @@ Then:
 |---|---|---|
 | `NEXT_PUBLIC_REVIEWS_ENABLED` | `true` | Shows stars, the reviews section, the review form, Account › Reviews and the `/review/<token>` page. Off means none of it renders and no review calls are made. |
 | `NEXT_PUBLIC_SPREE_API_URL` | (existing) | Same admin API as now. |
-| `NEXT_PUBLIC_SHORT_TITLE` | `Beeper` | Beeper only, optional. The store name in review copy ("Response from Beeper"). |
 | `ANTHROPIC_API_KEY` | `sk-ant-…` | AI summaries (M7). Server-only. Never prefix it with `NEXT_PUBLIC_`. |
 | `INTERNAL_CRON_SECRET` | same value as the admin's | Protects `/api/internal/reviews/summarize`. |
 | `DNA_ADMIN_SERVICE_TOKEN` | the service user's API key | Lets the summarizer read reviews from the admin and save summaries. Server-only. |
-| `SPREE_API_URL` | `https://admin.beeper.buzz` | Beeper only, recommended. The admin's direct address for server-side calls, including the summarizer. If it isn't set, `NEXT_PUBLIC_SPREE_API_URL` is used. |
+| `SPREE_API_URL` | `https://admin.example.com` | Optional, for storefronts that proxy `/api/v1`. The admin's direct address for server-side calls, including the summarizer. If it isn't set, `NEXT_PUBLIC_SPREE_API_URL` is used. |
 
 - [ ] dna-frontend's Docker image moved to Node 22. Check the first build, especially the `sharp` install.
 

@@ -38,11 +38,12 @@ This is a **production Next.js 13 e-commerce application** using the **Pages Rou
 
 ### Styling
 
-- **Tailwind CSS 3** (`tailwind.config.ts`): brand tokens (`brand` #EB8B8B, `brand-secondary` #E6CDC0, `gray-*`), `font-title` (IBM Plex Mono, uppercase, wide tracking), `font-body` (Anybody ExtraLight), sizes like `text-title-lg` / `text-body-sm`
-- **shadcn/ui on Radix UI**: primitives in `components/ui/`, exported from `components/ui/index.ts`
-- **lucide-react** for icons
-- Compose classes with `cn()` from `lib/utils.ts`
-- **Emotion and Material-UI were removed.** The last legacy user (`components/Quiz`, unused) was deleted; do not reintroduce them.
+- **Tailwind CSS 3** utility classes, configured in `tailwind.config.ts` (custom breakpoints, `brand` and `gray` colours, `darkMode: "class"`)
+- **shadcn/ui** primitives (Radix UI underneath) in `components/ui/`, configured by `components.json`
+- Theme tokens are CSS variables (`--background`, `--primary`, ...) in `styles/globals.css`
+- `cn()` from `@lib/utils` (clsx + tailwind-merge) composes conditional classes
+- `lucide-react` for icons
+- Emotion and Material-UI were removed; do not reintroduce them
 
 ### State Management
 
@@ -52,7 +53,6 @@ This is a **production Next.js 13 e-commerce application** using the **Pages Rou
 
 ### Key Libraries
 
-- `react-burger-menu` - Mobile navigation
 - `pure-react-carousel` - Image carousels
 - `formik` + `yup` - Form handling and validation
 - `react-input-mask` - Masked inputs (phone, etc.)
@@ -66,7 +66,7 @@ components/          # React components
   ui/               # shadcn/ui primitives (Tailwind + Radix)
   ComponentName/
     index.ts                      # Barrel export
-    ComponentName.tsx             # Main component (Tailwind classes)
+    ComponentName.tsx             # Component logic and Tailwind markup
     types/index.d.ts             # TypeScript interfaces
 
 hooks/              # React Query hooks
@@ -78,7 +78,7 @@ hooks/              # React Query hooks
 pages/              # Next.js Pages Router
   _app.tsx          # App wrapper with providers
   _document.tsx     # Custom HTML document
-  [productSlug].tsx # Dynamic product pages
+  [slug].tsx        # Dynamic product pages
   api/              # API routes
 
 config/             # Configuration
@@ -91,7 +91,7 @@ lib/                # Shared helpers
   api/dnaFetch.ts   # Typed fetch wrapper for custom /api/v1 endpoints
 types/              # Hand-written API types (e.g. reviews.ts)
 typings/            # Custom TypeScript definitions
-styles/             # Global styles (globals.css with Tailwind layers)
+styles/             # globals.css (Tailwind layers, theme CSS variables), fonts.css
 utilities/          # Helper functions and constants
 ```
 
@@ -102,29 +102,25 @@ utilities/          # Helper functions and constants
 ```typescript
 // ComponentName.tsx
 import React from "react";
-import { Button } from "@components/ui";
 import { cn } from "@lib/utils";
+import { Button } from "@components/ui";
 import { ComponentNameProps } from "./types";
 
 export const ComponentName: React.FC<ComponentNameProps> = ({
   prop1,
-  prop2,
   highlighted
-}) => {
-  return (
-    <div className={cn("bg-background p-5 sm:p-8", highlighted && "bg-brand")}>
-      <h1 className="font-title text-title-lg uppercase tracking-wide">
-        {prop1}
-      </h1>
-      {prop2 ? <Button>{prop2}</Button> : null}
-    </div>
-  );
-};
+}) => (
+  <div className="p-5 bg-background sm:p-8">
+    <h1 className={cn("text-xl font-semibold", highlighted ? "text-brand" : "text-foreground")}>
+      {prop1}
+    </h1>
+    <Button variant="outline">Action</Button>
+  </div>
+);
 
 // types/index.d.ts
 export interface ComponentNameProps {
   prop1: string;
-  prop2?: number;
   highlighted?: boolean;
 }
 
@@ -165,7 +161,7 @@ export const useResource = (id: string) => {
 };
 
 // Custom dna-admin endpoints (/api/v1/*) use lib/api/dnaFetch.ts, which adds
-// the base URL, X-Spree-Token, optional Bearer / X-Review-Token, unwraps the
+// the base URL, optional Bearer / X-Review-Token (no storefront key), unwraps the
 // { response_code, response_message, response_data } envelope and throws
 // DnaApiError (status, message, fieldErrors):
 //
@@ -189,17 +185,11 @@ export const useUpdateResource = () => {
 
 ### Theme Usage
 
-Theme values live in `tailwind.config.ts` and the CSS variables in `styles/globals.css`:
-
-```tsx
-// Colors: bg-brand, text-brand, bg-brand-secondary, text-gray, bg-gray-bg,
-//         text-foreground, bg-background, text-muted-foreground
-// Fonts:  font-title, font-body, font-mono-bold
-// Sizes:  text-title-lg, text-title-sm, text-body-md, text-body-sm
-// Breakpoints: ss 375, xs 414, sm 768, md 1024, lg 1280, lgxl 1440, xl 1800
-// Dark mode: `dark:` variants (darkMode: "class")
-<p className="font-body text-body-sm text-muted-foreground">...</p>
-```
+Use Tailwind's theme instead of hardcoded values: semantic colours from the CSS variables
+(`bg-background`, `text-foreground`, `bg-primary`, `text-muted-foreground`, `border-border`),
+brand colours (`text-brand`, `bg-brand-secondary`, `text-gray-dark`) and the custom breakpoints
+(`ss` 375, `xs` 414, `sm` 768, `md` 1024, `lg` 1280, `lgxl` 1440, `xl` 1800 px). Dark mode uses
+the `dark:` variant; `NEXT_PUBLIC_DARK_MODE` turns it on.
 
 ### Responsive Design
 
@@ -210,8 +200,8 @@ const isMobile = useMediaQuery({ maxWidth: 767 });
 const isTablet = useMediaQuery({ minWidth: 768, maxWidth: 1024 });
 const isDesktop = useMediaQuery({ minWidth: 1025 });
 
-// Or prefer Tailwind responsive prefixes (mobile-first):
-<div className="p-2.5 xs:p-5 md:p-8">...</div>;
+// Prefer Tailwind's responsive prefixes in markup:
+<div className="p-2.5 xs:p-5" />
 ```
 
 ### API Integration Patterns
@@ -241,13 +231,24 @@ const orderToken = await storage.getOrderToken();
 
 ### Environment Variables
 
-Access via `process.env.NEXT_PUBLIC_*`:
+Access via `process.env.*`. `NEXT_PUBLIC_*` values are inlined into the browser bundle, so secrets
+drop the prefix and are read only in `pages/api/*` or `lib/server/*`:
 
 - `NEXT_PUBLIC_SPREE_API_URL` - Backend API URL
-- `NEXT_PUBLIC_SPREE_ACCESS_TOKEN` - API token
+- `SPREE_ACCESS_TOKEN` - Spree storefront key, server-only (used by `pages/api/public/[...path].ts`; never `NEXT_PUBLIC_`)
 - `NEXT_PUBLIC_DARK_MODE` - Dark mode toggle
 - `NEXT_PUBLIC_IS_MAINT_MODE` - Maintenance mode
 - `NEXT_PUBLIC_LOGO_PATH` - Logo image path
+- `NEXT_PUBLIC_AFFILIATE_COMMISSION_BPS`, `NEXT_PUBLIC_AFFILIATE_COOKIE_DAYS`, `NEXT_PUBLIC_AFFILIATE_HOLD_DAYS` - affiliate terms stated on /affiliates when the backend's Affiliates.config differs from its defaults (10%, 30 days, 30 days)
+- `NEXT_PUBLIC_IOS_APP_URL`, `NEXT_PUBLIC_ANDROID_APP_URL` - fallback store links for `components/AppCallout` (the admin's `app_links` homepage section overrides them)
+- `NEXT_PUBLIC_FEATURED_TAXON` - Spree taxon permalink for the `/browse` Featured shelf (default `collections/featured`)
+- `NEXT_PUBLIC_SENTRY_DSN` - Sentry error reporting; empty disables it (the other `SENTRY_*` vars are in `.env.example`)
+- `NEXT_PUBLIC_DIGITAL_KINDS` - digital product kinds and their labels (`kind:Label:Plural`, comma separated); empty shows any kind the backend sends, labelled from its name
+- `NEXT_PUBLIC_APP_LIBRARY_URL` - optional app link (e.g. `exampleapp://library`); library items then offer "Open in app" at `<url>/<variant id>`
+- `NEXT_PUBLIC_MARKETPLACE_TAXON` - the creator marketplace's Spree taxon (backend default `marketplace`); empty turns off the /browse marketplace switch and the account Creator entry
+- `NEXT_PUBLIC_CREATOR_SHARE_PERCENT` - optional creator share shown on /creators
+- `NEXT_PUBLIC_CHAT_ENABLED` - the storefront chat widget (`components/Chat`); off unless `true`. Lazy-loaded, so it costs nothing when off
+- `NEXT_PUBLIC_VISITOR_TRACKING` - visit pings to dna-admin (`POST /api/v1/storefront/visits`) for its live Visitors screen; unset follows `NEXT_PUBLIC_CHAT_ENABLED`, `true`/`false` overrides it. Both wait for consent (`lib/chat/consent.ts`)
 
 ## Common Tasks
 
@@ -344,19 +345,19 @@ yarn pre-commit         # Run all checks
 - **Menu system** uses `menu_location` API with ids (1=main menu, 2=footer)
 - **Authentication** uses OAuth bearer tokens stored in localStorage
 - **Guest carts** use order tokens for anonymous users
-- **Mobile menu** uses react-burger-menu with custom styling
-- **Dark mode** uses Tailwind `dark:` variants (`NEXT_PUBLIC_DARK_MODE`)
+- **Theme** supports dark mode through Tailwind's `dark:` variant (`NEXT_PUBLIC_DARK_MODE`)
 
 ## When Suggesting Code
 
 ✅ **Do:**
 
 - Use existing patterns from the codebase
-- Build UI from `components/ui` primitives and Tailwind classes, composed with `cn()`
+- Style with Tailwind classes and compose them with `cn()`
+- Reach for a `components/ui` primitive before building a new one
 - Use React Query for data fetching
 - Follow the established folder structure
 - Use TypeScript with proper types
-- Use Tailwind theme tokens before hardcoding colors
+- Use theme colours and breakpoints before hardcoding values
 - Consider mobile responsiveness
 - Handle loading and error states
 
@@ -364,9 +365,9 @@ yarn pre-commit         # Run all checks
 
 - Suggest upgrading locked dependencies
 - Use App Router patterns (this uses Pages Router)
-- Reintroduce Emotion, Material-UI or other CSS-in-JS libraries
+- Add Emotion, Material-UI or another CSS-in-JS library back
 - Forget to invalidate queries after mutations
-- Use inline styles when a Tailwind class exists
+- Use inline styles where a Tailwind class exists
 - Hardcode API URLs (use env vars)
 - Skip TypeScript types
 - Ignore existing component patterns

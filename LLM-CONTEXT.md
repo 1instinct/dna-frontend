@@ -31,11 +31,10 @@ Next.js-based e-commerce frontend for DNA, integrated with a **custom Spree 4.2 
 
 ### Styling
 
-- **Tailwind CSS 3** (`tailwind.config.ts`, `styles/globals.css`): utility classes, brand tokens (`brand` #EB8B8B, `brand-secondary` #E6CDC0, `gray-*`), fonts `font-title` (IBM Plex Mono) and `font-body` (Anybody ExtraLight), sizes like `text-title-lg` / `text-body-sm`
-- **shadcn/ui on Radix UI**: primitives in `components/ui/` (Button, Input, Textarea, Dialog, Sheet, Tabs, Select, Rating, RatingInput, ...), exported from `components/ui/index.ts`
-- **lucide-react**: icons
-- **`cn()`** from `lib/utils.ts` (clsx + tailwind-merge) to compose class names
-- **Emotion and Material-UI were removed** (commits `bb2906b`, `fc65618`, `f11f2f2`). The last legacy user (`components/Quiz`, unused) was deleted; do not reintroduce them.
+- **Tailwind CSS 3**: Utility classes, configured in `tailwind.config.ts`
+- **shadcn/ui**: Radix-based primitives in `components/ui/` (`components.json`), including the review `Rating` / `RatingInput` stars
+- **Theme tokens**: CSS variables in `styles/globals.css`; `cn()` from `@lib/utils` composes classes
+- Emotion and Material-UI were removed; do not reintroduce them
 
 ### State & Data
 
@@ -67,7 +66,7 @@ Custom dna-admin endpoints (`/api/v1/*`: reviews, profiles, favorites, ...) use 
 ```typescript
 import { dnaFetch, DnaApiError } from "@lib/api/dnaFetch";
 
-// Base URL, X-Spree-Token, optional Bearer, envelope unwrap, typed errors
+// Base URL, optional Bearer (no storefront key), envelope unwrap, typed errors
 const summary = await dnaFetch<ReviewSummary>(
   `/products/${slug}/review_summary`,
   { query: { scope: "retail" }, auth: "optional" }
@@ -79,7 +78,7 @@ const summary = await dnaFetch<ReviewSummary>(
 - Contract: `docs/plans/2026-11-26-reviews-api-contract.md`. Types in `types/reviews.ts`, helpers in `lib/reviews.ts`, hooks in `hooks/useReviews` (`useReviewSummary`, `useProductReviews`), UI in `components/Reviews/`.
 - **`NEXT_PUBLIC_REVIEWS_ENABLED=true`** turns it on. Anything else ships dark: no stars on cards or the PDP, no reviews section, no product JSON-LD, no SSR review fetches.
 - `scope` is `retail` for shoppers and `all` for wholesale accounts (`useWholesaleMode()`), `wholesale` under the "Wholesale only" chip. A 403 falls back to retail.
-- `pages/[productSlug].tsx` has `getServerSideProps`: it prefetches the product, the retail summary and the first 5 retail reviews into the React Query cache (dehydrated). Each fetch is best-effort with a 2.5 s timeout; failures fall back to client fetching.
+- `pages/[slug].tsx` `getServerSideProps`: once `resolveSlug` confirms a visible product, it prefetches the product, the retail summary, the first 5 retail reviews and the first page of answered questions into the React Query cache (dehydrated). Each fetch is best-effort with a 2.5 s timeout; failures fall back to client fetching.
 - Compliance: default sort is "Most helpful"; never hide or down-rank low ratings.
 
 ### Review request email page (M4)
@@ -99,18 +98,12 @@ const mutation = useMutation(apiFunction, {
 });
 ```
 
-### Tailwind + shadcn/ui Components
+### Tailwind Classes
 
-```tsx
-import { Button, Card } from "@components/ui";
+```typescript
 import { cn } from "@lib/utils";
 
-export const PromoCard = ({ active }: { active?: boolean }) => (
-  <Card className={cn("p-6 font-body", active && "border-brand")}>
-    <h3 className="font-title text-title-sm uppercase">Title</h3>
-    <Button>Shop now</Button>
-  </Card>
-);
+<div className={cn("p-5 text-foreground", isActive && "text-brand")} />
 ```
 
 ## Spree API Structure
@@ -198,7 +191,7 @@ contrib/          # Local dependency packages
 ```
 ComponentName/
   index.ts              # Exports
-  ComponentName.tsx     # Main component (Tailwind classes, components/ui primitives)
+  ComponentName.tsx     # Component logic and Tailwind markup
 ```
 
 ## Common Issues & Solutions
@@ -207,11 +200,6 @@ ComponentName/
 
 - **Problem**: `X cannot be used as a JSX component`
 - **Solution**: Create custom type definitions in `typings/` folder
-
-### React Prop Warnings
-
-- **Problem**: `React does not recognize the customProp prop on a DOM element`
-- **Solution**: Destructure custom props before spreading the rest onto DOM elements
 
 ### Cart State Issues
 
@@ -263,10 +251,10 @@ yarn start        # Production server
 
 ### Styling
 
-- Tailwind utility classes and `components/ui` primitives; compose with `cn()`
-- Mobile-first responsive design (custom breakpoints in `tailwind.config.ts`)
-- Use the Tailwind theme tokens (colors, fonts, sizes) instead of hard-coded values
-- Filter custom props from DOM
+- Tailwind utility classes, composed with `cn()`
+- shadcn/ui primitives from `components/ui` before new ones
+- Mobile-first responsive design with the custom breakpoints (`ss`, `xs`, `sm`, `md`, `lg`, `lgxl`, `xl`)
+- Theme colours (`bg-background`, `text-brand`, ...) instead of hardcoded values
 
 ### Error Handling
 
@@ -317,8 +305,7 @@ try {
 
 ✅ TypeScript JSX component errors (custom type definitions)
 ✅ React key warnings (unique keys using `id + index`)
-✅ Badge deprecation warnings (`overlap="rectangular"`)
-✅ Prop forwarding to DOM (shouldForwardProp filters)
+✅ Emotion and Material-UI replaced by Tailwind CSS and shadcn/ui
 ✅ Facebook Pixel syntax error (removed HTML comments)
 ✅ react-responsive-masonry replacement (CSS grid)
 ✅ Cart 404 errors (auto-create cart on error)

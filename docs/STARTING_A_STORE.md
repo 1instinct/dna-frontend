@@ -1,8 +1,8 @@
 # Starting a new store from DNA
 
-DNA (`1instinct/dna-admin` + `1instinct/dna-frontend`) is the shared boilerplate. Each store (Beeper, …)
+DNA (`1instinct/dna-admin` + `1instinct/dna-frontend`) is the shared boilerplate. Each store
 is its own pair of repos that **tracks DNA as `upstream`**, so fixes and features made in DNA can be
-merged in later. Beeper works this way today.
+merged in later.
 
 Don't use GitHub's "Use this template" for this: a template copy starts with fresh history and no link
 back to DNA, so later DNA changes can't be merged, only copied by hand.

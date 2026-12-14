@@ -39,7 +39,7 @@ export const getListingServerSideProps =
     const listingSlug = normalizeListingSlug(params?.[kind]);
     const queryClient = new QueryClient();
 
-    // Same as pages/[productSlug].tsx: AuthProvider renders "Loading..." until
+    // Same as pages/[slug].tsx: AuthProvider renders "Loading..." until
     // "auth-user" resolves, so seed an anonymous user the browser refetches.
     queryClient.setQueryData(AUTH_USER_QUERY_KEY, null, { updatedAt: 1 });
 

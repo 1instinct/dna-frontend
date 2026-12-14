@@ -4,8 +4,7 @@
  *
  * Auth (contract › "M7 AI summaries › Service endpoints"): the admin service
  * user's API key goes in `X-Spree-Token` (from `DNA_ADMIN_SERVICE_TOKEN`),
- * replacing the storefront's public key, and no `Authorization` header is
- * sent. Built on `dnaFetch`, so URLs, JSON handling and `DnaApiError` match.
+ * and no `Authorization` header is sent. Built on `dnaFetch`, so URLs, JSON handling and `DnaApiError` match.
  */
 import { dnaFetch, DnaFetchOptions } from "./dnaFetch";
 
@@ -46,7 +45,6 @@ export async function dnaAdminFetch<T>(
     signal: signal ?? AbortSignal.timeout(ADMIN_REQUEST_TIMEOUT_MS),
     headers: {
       ...headers,
-      // Overrides the storefront key dnaFetch sets by default.
       "X-Spree-Token": serviceToken
     }
   });

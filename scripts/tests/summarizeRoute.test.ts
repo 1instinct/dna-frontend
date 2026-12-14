@@ -18,8 +18,7 @@ const ENV = {
   ANTHROPIC_API_KEY: "sk-test-key",
   DNA_ADMIN_SERVICE_TOKEN: "service-api-key",
   INTERNAL_CRON_SECRET: "cron-secret",
-  NEXT_PUBLIC_SPREE_API_URL: ADMIN,
-  NEXT_PUBLIC_SPREE_ACCESS_TOKEN: "public-storefront-key"
+  NEXT_PUBLIC_SPREE_API_URL: ADMIN
 };
 
 interface Recorded {

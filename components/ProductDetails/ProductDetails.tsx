@@ -12,7 +12,7 @@ export interface ProductDetailsProps {
 
 /**
  * Picks the retail or wholesale PDP and passes the page props through.
- * Re-exported as the default page by pages/[productSlug].tsx (SSR).
+ * Rendered by pages/[slug].tsx once getServerSideProps confirms the product.
  */
 export const ProductDetails = ({
   wholesale,

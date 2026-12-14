@@ -74,7 +74,7 @@ export const fetchProductListing = async (
 
 export const useProductListing = (
   params: ProductListingParams,
-  enabled: boolean = true
+  enabled = true
 ) =>
   useQuery<IProducts, Error>(
     [QueryKeys.PRODUCT_LISTING, params],

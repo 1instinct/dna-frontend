@@ -9,13 +9,16 @@
  *     Starts `next dev` on E2E_PORT (default 3100) with reviews switched on
  *     and NEXT_PUBLIC_SPREE_API_URL pointed at a dead local port, so
  *     server-side fetches fail fast and every browser call to the API is
- *     answered by the mocks below. Stops the server when done.
+ *     answered by the mocks below. pages/[slug].tsx confirms a product on the
+ *     server before rendering it (SPREE_API_URL), so a small local server on
+ *     E2E_LOOKUP_PORT (default E2E_PORT + 1) answers that lookup for the mock
+ *     products and 404s anything else. Stops both servers when done.
  *
  *   E2E_BASE_URL=http://localhost:3100 yarn test:e2e
  *     Reuses a server you started yourself. Start it with the same env:
  *       NEXT_PUBLIC_REVIEWS_ENABLED=true NEXT_PUBLIC_IS_MAINT_MODE=false \
  *       NEXT_PUBLIC_SPREE_API_URL=http://127.0.0.1:9 \
- *       NEXT_PUBLIC_SPREE_ACCESS_TOKEN=e2e npx next dev -p 3100
+ *       SPREE_API_URL=http://127.0.0.1:3101 npx next dev -p 3100
  *     (Set E2E_API_URL if you used a different NEXT_PUBLIC_SPREE_API_URL.)
  *
  * Needs `require("playwright")` to resolve (a global install on NODE_PATH or
@@ -36,6 +39,7 @@ const API_URL = (process.env.E2E_API_URL || "http://127.0.0.1:9").replace(
   /\/+$/,
   ""
 );
+const LOOKUP_PORT = Number(process.env.E2E_LOOKUP_PORT || PORT + 1);
 const ROOT = path.resolve(__dirname, "..");
 const SLUG = "rib-knit-wrap-top";
 
@@ -1082,6 +1086,32 @@ const ping = (url) =>
     });
   });
 
+/**
+ * Answers the server-side product lookup (lib/slugRoute.ts, reading
+ * SPREE_API_URL) for the mock products; anything else is a 404. Browser
+ * calls still go to API_URL and the page.route() mocks.
+ */
+const startLookupServer = () =>
+  new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      const match = /^\/api\/v2\/storefront\/products\/([^/?#]+)/.exec(
+        req.url || ""
+      );
+      const product =
+        match && PRODUCTS.find((p) => p.slug === decodeURIComponent(match[1]));
+      res.writeHead(product ? 200 : 404, {
+        "Content-Type": "application/vnd.api+json"
+      });
+      res.end(
+        JSON.stringify(
+          product ? { data: productResource(product) } : { error: "not found" }
+        )
+      );
+    });
+    server.on("error", reject);
+    server.listen(LOOKUP_PORT, "127.0.0.1", () => resolve(server));
+  });
+
 const startServer = async () => {
   if (process.env.E2E_BASE_URL) return null;
   const nextBin = path.join(ROOT, "node_modules", ".bin", "next");
@@ -1094,7 +1124,7 @@ const startServer = async () => {
       NEXT_PUBLIC_REVIEWS_ENABLED: "true",
       NEXT_PUBLIC_IS_MAINT_MODE: "false",
       NEXT_PUBLIC_SPREE_API_URL: API_URL,
-      NEXT_PUBLIC_SPREE_ACCESS_TOKEN: "e2e",
+      SPREE_API_URL: `http://127.0.0.1:${LOOKUP_PORT}`,
       NEXT_TELEMETRY_DISABLED: "1"
     }
   });
@@ -2090,9 +2120,11 @@ const main = async () => {
   const only = process.env.E2E_ONLY;
   const checks = only ? CHECKS.filter((c) => c.name.includes(only)) : CHECKS;
   let server = null;
+  let lookup = null;
   let browser = null;
   let failed = 0;
   try {
+    lookup = await startLookupServer();
     server = await startServer();
     browser = await chromium.launch({ headless: !process.env.E2E_HEADED });
     for (const check of checks) {
@@ -2115,6 +2147,7 @@ const main = async () => {
   } finally {
     if (browser) await browser.close();
     stopServer(server);
+    if (lookup) lookup.close();
   }
   console.log(`\n${checks.length - failed}/${checks.length} passed`);
   process.exitCode = failed ? 1 : 0;
