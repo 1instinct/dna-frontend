@@ -2,7 +2,9 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/router";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "react-query";
-import { loadStripe } from "@stripe/stripe-js";
+// The /pure entry doesn't inject Stripe.js on import, only when loadStripe() runs, so pages
+// that never show checkout (e.g. the review link page, whose URL holds a token) don't load it.
+import { loadStripe } from "@stripe/stripe-js/pure";
 import {
   Elements,
   CardElement,
@@ -44,9 +46,12 @@ import {
 } from "../../lib/digitalCheckout";
 import { IProducts } from "@spree/storefront-api-v2-sdk/types/interfaces/Product";
 
-const stripePromise = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
-  ? loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY)
-  : null;
+let stripePromise: ReturnType<typeof loadStripe> | null = null;
+const getStripe = () => {
+  const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+  if (!key) return null;
+  return (stripePromise ??= loadStripe(key));
+};
 
 const inputClass =
   "w-full rounded-lg border border-border bg-background px-4 py-3 font-body text-sm text-foreground transition-colors placeholder:text-muted-foreground focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20";
@@ -1084,7 +1089,7 @@ const CheckoutForm = () => {
 
 export const Checkout = () => {
   return (
-    <Elements stripe={stripePromise}>
+    <Elements stripe={getStripe()}>
       <CheckoutForm />
     </Elements>
   );
