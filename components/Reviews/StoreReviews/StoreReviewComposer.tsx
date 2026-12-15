@@ -1,12 +1,15 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button, Rating } from "@components/ui";
 import { cn } from "@lib/utils";
 import {
+  currentAnswers,
+  reviewDraftOwner,
   reviewErrorMessage,
   reviewFieldErrors,
   STORE_NAME
 } from "@lib/reviews";
+import { useReviewUserId } from "@hooks/useReviews";
 import { useSaveStoreReview } from "@hooks/useStoreReviews";
 import type {
   OwnStoreReview,
@@ -101,15 +104,25 @@ export const StoreReviewComposer = ({
   const dirtyRef = useRef(false);
 
   const existing = form.existing_review;
+  const userId = useReviewUserId();
+  // Drafts belong to the email link (token) or the signed-in account.
+  const draftOwner = useMemo(
+    () => reviewDraftOwner({ userId, reviewToken }),
+    [userId, reviewToken]
+  );
   const [editingId, setEditingId] = useState<number | null>(
     existing?.id ?? null
   );
   const [step, setStep] = useState<StoreStep>(0);
   const [values, setValues] = useState<ComposerValues>(() => {
-    const draft = loadDraft(DRAFT_KEY, existing?.id ?? null);
+    const draft = loadDraft(draftOwner, DRAFT_KEY, existing?.id ?? null);
     return {
       rating: existing?.rating || 0,
-      attributeRatings: { ...(existing?.attribute_ratings || {}) },
+      // Answers to questions the form no longer asks would fail the save.
+      attributeRatings: currentAnswers(
+        existing?.attribute_ratings,
+        form.questions || []
+      ),
       title: draft?.title ?? existing?.title ?? "",
       body: draft?.body ?? existing?.body ?? "",
       displayName:
@@ -131,14 +144,21 @@ export const StoreReviewComposer = ({
   useEffect(() => {
     if (step === 2 || !dirtyRef.current) return;
     const timer = window.setTimeout(() => {
-      saveDraft(DRAFT_KEY, editingId, {
+      saveDraft(draftOwner, DRAFT_KEY, editingId, {
         title: values.title,
         body: values.body,
         displayName: values.displayName
       });
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [step, editingId, values.title, values.body, values.displayName]);
+  }, [
+    step,
+    draftOwner,
+    editingId,
+    values.title,
+    values.body,
+    values.displayName
+  ]);
 
   // Focus the step heading on every step change (after the shopper acts).
   useEffect(() => {
@@ -195,7 +215,7 @@ export const StoreReviewComposer = ({
         display_name: values.displayName,
         attribute_ratings: values.attributeRatings
       });
-      clearDraft(DRAFT_KEY);
+      clearDraft(draftOwner, DRAFT_KEY);
       dirtyRef.current = false;
       setEditingId(review?.id ?? editingId);
       setResult(review);

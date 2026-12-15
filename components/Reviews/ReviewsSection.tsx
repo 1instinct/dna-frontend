@@ -12,8 +12,10 @@ import {
   DEFAULT_REVIEW_SORT,
   isReviewsDisabledError,
   parseQuestionHash,
+  parseReviewHash,
   pluralize,
   questionAnchorId,
+  reviewAnchorId,
   REVIEWS_ENABLED,
   REVIEWS_PER_PAGE
 } from "@lib/reviews";
@@ -100,16 +102,34 @@ const OverviewSkeleton = () => (
 
 type SectionTab = "reviews" | "questions";
 
-/** `#questions` opens the Questions tab; `#question-<id>` also scrolls to it. */
-const readQuestionsHash = (): { open: boolean; questionId: number | null } => {
-  if (typeof window === "undefined") return { open: false, questionId: null };
+interface SectionHash {
+  /** `#questions` or `#question-<id>`: open the Questions tab. */
+  questions: boolean;
+  questionId: number | null;
+  /** `#review-<id>` (the Google review feed): show that review. */
+  reviewId: number | null;
+}
+
+const readSectionHash = (): SectionHash => {
+  if (typeof window === "undefined") {
+    return { questions: false, questionId: null, reviewId: null };
+  }
   const hash = window.location.hash;
   const questionId = parseQuestionHash(hash);
-  return { open: hash === "#questions" || questionId !== null, questionId };
+  return {
+    questions: hash === "#questions" || questionId !== null,
+    questionId,
+    reviewId: parseReviewHash(hash)
+  };
 };
 
 /** Pages to load while looking for a deep-linked question before giving up. */
 const MAX_DEEP_LINK_PAGES = 10;
+/**
+ * The same for a deep-linked review. There is no single-review endpoint, so
+ * the list is paged (REVIEWS_PER_PAGE each) until the review turns up.
+ */
+const MAX_REVIEW_DEEP_LINK_PAGES = 20;
 
 /**
  * The PDP reviews block (`#reviews`): tabs `Reviews (N)` / `Questions (M)`
@@ -145,6 +165,7 @@ const ReviewsSectionInner = ({
   const [tab, setTab] = useState<SectionTab>("reviews");
   const [targetQuestionId, setTargetQuestionId] = useState<number | null>(null);
   const [wantsQuestions, setWantsQuestions] = useState(false);
+  const [targetReviewId, setTargetReviewId] = useState<number | null>(null);
 
   const requestedScope: ReviewScope = wholesale
     ? wholesaleOnly
@@ -180,7 +201,10 @@ const ReviewsSectionInner = ({
   );
 
   const listQuery = useProductReviews(productId, filters, {
-    enabled: nearViewport && summaryQuery.isSuccess && hasRatings
+    enabled:
+      (nearViewport || targetReviewId !== null) &&
+      summaryQuery.isSuccess &&
+      hasRatings
   });
 
   const reviews = useMemo(
@@ -227,19 +251,33 @@ const ReviewsSectionInner = ({
     enabled: nearViewport || wantsQuestions
   });
   const questionPages = questionsQuery.data?.pages;
-  // No tab without a first page, nor while Q&A is switched off (503).
+  // No tab before the first page arrives, nor while Q&A is switched off (503).
+  // Other failures keep the tab, so QuestionsList can offer a retry.
   const showQuestions =
-    !!questionPages && !isReviewsDisabledError(questionsQuery.error);
+    !isReviewsDisabledError(questionsQuery.error) &&
+    (!!questionPages || questionsQuery.isError);
   const questionsTotal =
     questionPages?.[0]?.meta?.total_count ??
     questionPages?.reduce((sum, page) => sum + (page.data?.length || 0), 0) ??
     0;
 
-  // Deep links from the answer email (`#question-<id>`) and "Sign in to ask" (`#questions`).
+  // Deep links from the answer email (`#question-<id>`), "Sign in to ask"
+  // (`#questions`) and the Google review feed (`#review-<id>`).
   useEffect(() => {
     const apply = () => {
-      const { open, questionId } = readQuestionsHash();
-      if (!open) return;
+      const { questions, questionId, reviewId } = readSectionHash();
+      if (reviewId !== null) {
+        // Back to the unfiltered list, so filters can't hide the review.
+        setWholesaleOnly(false);
+        setRating(null);
+        setWithPhotos(false);
+        setWritten(false);
+        setTab("reviews");
+        setTargetReviewId(reviewId);
+        sectionRef.current?.scrollIntoView({ block: "start" });
+        return;
+      }
+      if (!questions) return;
       setWantsQuestions(true);
       setTab("questions");
       setTargetQuestionId(questionId);
@@ -290,6 +328,68 @@ const ReviewsSectionInner = ({
     moreQuestions,
     loadingMoreQuestions,
     fetchMoreQuestions
+  ]);
+
+  // Once the deep-linked review is loaded, scroll to it and focus it; load
+  // more pages while it isn't there yet.
+  const reviewPages = listQuery.data?.pages;
+  const {
+    hasNextPage: moreReviews,
+    isFetchingNextPage: loadingMoreReviews,
+    fetchNextPage: fetchMoreReviews,
+    isPreviousData: staleReviewPages,
+    isError: reviewsFailed
+  } = listQuery;
+  const summaryFailed = summaryQuery.isError;
+  const summaryLoaded = summaryQuery.isSuccess;
+  useEffect(() => {
+    if (targetReviewId === null) return;
+    // Nothing to show: no reviews, or the summary or list failed to load.
+    if (
+      summaryFailed ||
+      (summaryLoaded && !hasRatings) ||
+      (reviewsFailed && !reviewPages)
+    ) {
+      setTargetReviewId(null);
+      return;
+    }
+    // Wait for the unfiltered list (not the previous filters' pages), and
+    // for the Reviews tab, where the cards render.
+    if (!reviewPages || staleReviewPages) return;
+    if (showQuestions && tab !== "reviews") return;
+    const found = reviewPages.some((page) =>
+      (page.data || []).some((review) => review.id === targetReviewId)
+    );
+    if (found) {
+      const timer = window.setTimeout(() => {
+        const node = document.getElementById(reviewAnchorId(targetReviewId));
+        if (!node) return;
+        node.scrollIntoView({ block: "start" });
+        node.focus({ preventScroll: true });
+        setTargetReviewId(null);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    if (moreReviews && reviewPages.length < MAX_REVIEW_DEEP_LINK_PAGES) {
+      if (!loadingMoreReviews) fetchMoreReviews();
+      return;
+    }
+    if (loadingMoreReviews) return;
+    // Not found (unpublished, or too far down): the list is showing.
+    setTargetReviewId(null);
+  }, [
+    targetReviewId,
+    summaryFailed,
+    summaryLoaded,
+    hasRatings,
+    reviewsFailed,
+    reviewPages,
+    staleReviewPages,
+    showQuestions,
+    tab,
+    moreReviews,
+    loadingMoreReviews,
+    fetchMoreReviews
   ]);
 
   const showAi = !!summary?.ai_summary && scope !== "wholesale";
@@ -504,7 +604,9 @@ const ReviewsSectionInner = ({
                 </TabsTrigger>
                 <TabsTrigger value="questions" className={tabClass}>
                   Questions
-                  <span className="tabular-nums"> ({questionsTotal})</span>
+                  {questionPages && (
+                    <span className="tabular-nums"> ({questionsTotal})</span>
+                  )}
                 </TabsTrigger>
               </TabsList>
             </>

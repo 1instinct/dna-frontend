@@ -10,7 +10,12 @@ import { dnaFetch, isDnaApiError, DnaAuthMode } from "@lib/api/dnaFetch";
 import {
   getVisitorId,
   normalizeReviewFilters,
-  NormalizedReviewFilters
+  NormalizedReviewFilters,
+  restoreReviewCounts,
+  ReviewVoteMap,
+  reviewVoterKey,
+  reviewVotesStorageKey,
+  withReviewVote
 } from "@lib/reviews";
 import { useAuth } from "../../config/auth";
 import type {
@@ -447,16 +452,15 @@ export const useOptOutReviewRequest = (token: string | undefined) =>
 
 /* Votes --------------------------------------------------------------- */
 
-/** localStorage key remembering this browser's helpful votes. */
-export const REVIEW_VOTES_STORAGE_KEY = "dna_review_votes";
+/* Votes are remembered per voter in localStorage (`reviewVotesStorageKey`). */
 const MAX_STORED_VOTES = 300;
 
-type VoteMap = Record<string, boolean>;
+type VoteMap = ReviewVoteMap;
 
-const readStoredVotes = (): VoteMap => {
+const readStoredVotes = (voter: string): VoteMap => {
   if (typeof window === "undefined") return {};
   try {
-    const raw = window.localStorage.getItem(REVIEW_VOTES_STORAGE_KEY);
+    const raw = window.localStorage.getItem(reviewVotesStorageKey(voter));
     const parsed = raw ? JSON.parse(raw) : {};
     return parsed && typeof parsed === "object" ? parsed : {};
   } catch {
@@ -464,7 +468,7 @@ const readStoredVotes = (): VoteMap => {
   }
 };
 
-const writeStoredVotes = (votes: VoteMap) => {
+const writeStoredVotes = (voter: string, votes: VoteMap) => {
   if (typeof window === "undefined") return;
   try {
     const keys = Object.keys(votes);
@@ -473,7 +477,7 @@ const writeStoredVotes = (votes: VoteMap) => {
       trimmed[key] = votes[key];
     });
     window.localStorage.setItem(
-      REVIEW_VOTES_STORAGE_KEY,
+      reviewVotesStorageKey(voter),
       JSON.stringify(trimmed)
     );
   } catch {
@@ -481,17 +485,27 @@ const writeStoredVotes = (votes: VoteMap) => {
   }
 };
 
-const votesKey = [QueryKeys.REVIEW_VOTES] as const;
+const votesKey = (voter: string) => [QueryKeys.REVIEW_VOTES, voter] as const;
 
-/** This browser's helpful votes, `{ [reviewId]: true | false }`. */
-export const useReviewVotes = () =>
-  useQuery<VoteMap>(votesKey, () => readStoredVotes(), {
+/** Who is voting: the signed-in account, else this browser's anonymous visitor. */
+const useReviewVoter = () => reviewVoterKey(useReviewUserId());
+
+/**
+ * The current voter's helpful votes, `{ [reviewId]: true | false }`. Kept per
+ * account (or anonymous visitor), so signing into another account doesn't
+ * show the previous one's votes as selected.
+ */
+export const useReviewVotes = () => {
+  const voter = useReviewVoter();
+  return useQuery<VoteMap>(votesKey(voter), () => readStoredVotes(voter), {
     staleTime: Infinity,
     cacheTime: Infinity,
     refetchOnWindowFocus: false,
     // Server-rendered markup has no votes; the browser fills them in.
-    initialData: () => (typeof window === "undefined" ? {} : readStoredVotes())
+    initialData: () =>
+      typeof window === "undefined" ? {} : readStoredVotes(voter)
   });
+};
 
 type ReviewPages = InfiniteData<{ data: Review[] }>;
 
@@ -527,8 +541,10 @@ export interface VoteReviewInput {
 }
 
 interface VoteContext {
+  voter: string;
   previousLists: Array<[QueryKey, unknown]>;
-  previousVotes: VoteMap;
+  /** This review's vote before this one, undefined for none. */
+  previousVote: boolean | undefined;
 }
 
 /**
@@ -538,6 +554,7 @@ interface VoteContext {
  */
 export const useVoteReview = () => {
   const queryClient = useQueryClient();
+  const voter = useReviewVoter();
   return useMutation<ReviewVoteResult, unknown, VoteReviewInput, VoteContext>(
     ({ reviewId, helpful }) => {
       const visitorId = getVisitorId();
@@ -560,7 +577,8 @@ export const useVoteReview = () => {
           queryClient.getQueriesData(listKey)
         );
         const previousVotes =
-          queryClient.getQueryData<VoteMap>(votesKey) || readStoredVotes();
+          queryClient.getQueryData<VoteMap>(votesKey(voter)) ||
+          readStoredVotes(voter);
         const before = previousVotes[String(reviewId)];
         if (before !== helpful) {
           patchReviewInLists(queryClient, reviewId, (review) => ({
@@ -579,35 +597,38 @@ export const useVoteReview = () => {
             )
           }));
         }
-        queryClient.setQueryData<VoteMap>(votesKey, {
-          ...previousVotes,
-          [String(reviewId)]: helpful
-        });
-        return { previousLists, previousVotes };
-      },
-      onError: (_error, _input, context) => {
-        if (!context) return;
-        context.previousLists.forEach(([key, data]) =>
-          queryClient.setQueryData(key, data)
+        queryClient.setQueryData<VoteMap>(
+          votesKey(voter),
+          withReviewVote(previousVotes, reviewId, helpful)
         );
-        queryClient.setQueryData(votesKey, context.previousVotes);
+        return { voter, previousLists, previousVote: before };
       },
-      onSuccess: (result, { reviewId }) => {
+      // Roll back only this review: another vote may have landed meanwhile.
+      onError: (_error, { reviewId }, context) => {
+        if (!context) return;
+        context.previousLists.forEach(([key, snapshot]) =>
+          queryClient.setQueryData(key, (current: unknown) =>
+            restoreReviewCounts(current, snapshot, reviewId)
+          )
+        );
+        queryClient.setQueryData<VoteMap>(votesKey(context.voter), (current) =>
+          withReviewVote(current || {}, reviewId, context.previousVote)
+        );
+      },
+      onSuccess: (result, { reviewId }, context) => {
+        const owner = context?.voter ?? voter;
         patchReviewInLists(queryClient, reviewId, (review) => ({
           ...review,
           helpful_count: result.helpful_count,
           unhelpful_count: result.unhelpful_count
         }));
-        const votes = {
-          ...(queryClient.getQueryData<VoteMap>(votesKey) || {})
-        };
-        if (result.your_vote === null || result.your_vote === undefined) {
-          delete votes[String(reviewId)];
-        } else {
-          votes[String(reviewId)] = result.your_vote;
-        }
-        queryClient.setQueryData(votesKey, votes);
-        writeStoredVotes(votes);
+        const votes = withReviewVote(
+          queryClient.getQueryData<VoteMap>(votesKey(owner)) || {},
+          reviewId,
+          result.your_vote
+        );
+        queryClient.setQueryData(votesKey(owner), votes);
+        writeStoredVotes(owner, votes);
       }
     }
   );

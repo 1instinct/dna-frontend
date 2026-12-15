@@ -15,7 +15,8 @@
  *
  * `skipped` counts products with nothing to summarize (no written reviews, or
  * the product is gone), products not started because the feature was switched
- * off mid-run (PUT 503) or the time budget ran out.
+ * off mid-run (PUT 503) or the time budget ran out, and products cut off by
+ * the run deadline. They stay stale, so the next run picks them up.
  *
  * Never logs review text, model output or secrets: only product ids, HTTP
  * statuses and error reasons.
@@ -23,7 +24,9 @@
  * Note on time limits: `export const config = { maxDuration }` is a Vercel
  * setting, and this app runs as a Node server in Docker/k8s, where it has no
  * effect. The caller allows 300 s to read, so the route stops starting new
- * products after `START_BUDGET_MS` instead.
+ * products after `START_BUDGET_MS`, and a run deadline (`RUN_DEADLINE_MS`,
+ * which leaves time to respond) aborts whatever is still in flight: the
+ * dna-admin requests and the Claude call share one AbortSignal.
  */
 import { createHash, timingSafeEqual } from "crypto";
 import type { NextApiRequest, NextApiResponse } from "next";
@@ -45,7 +48,12 @@ import { isDnaApiError } from "../../../../lib/api/dnaFetch";
 export const STALE_LIMIT = 10;
 export const CONCURRENCY = 3;
 /** Don't start another product after this long (caller reads for 300 s). */
-const START_BUDGET_MS = 180_000;
+export const START_BUDGET_MS = 180_000;
+/**
+ * Abort everything still running after this long, so the response goes out
+ * before the caller's 300 s read timeout, with 30 s to spare.
+ */
+export const RUN_DEADLINE_MS = 270_000;
 
 export interface StaleProduct {
   product_id: number;
@@ -94,20 +102,74 @@ const describeError = (error: unknown): string => {
   return error instanceof Error ? error.name : "unknown error";
 };
 
-export interface RunOptions extends SummarizeOptions {
+export interface RunOptions
+  extends Omit<SummarizeOptions, "signal" | "timeoutMs"> {
   now?: () => number;
+  /** Overrides RUN_DEADLINE_MS (tests). */
+  deadlineMs?: number;
+  /** Overrides START_BUDGET_MS (tests). */
+  startBudgetMs?: number;
 }
+
+class RunDeadlineError extends Error {
+  constructor() {
+    super("run deadline reached");
+    this.name = "RunDeadlineError";
+    Object.setPrototypeOf(this, RunDeadlineError.prototype);
+  }
+}
+
+/**
+ * Settles with `work`, or rejects as soon as `signal` aborts, whichever is
+ * first, so a request that ignores the signal can't hold the response.
+ */
+const untilAborted = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", onAbort));
+  });
 
 /** Runs one batch. Exported for tests; the handler wraps it. */
 export async function runSummarizeBatch(
   options: RunOptions = {}
 ): Promise<SummarizeResult> {
+  // One absolute deadline for the whole run, shared by every request in it.
+  const deadlineMs = options.deadlineMs ?? RUN_DEADLINE_MS;
+  const deadline = new AbortController();
+  const timer = setTimeout(
+    () => deadline.abort(new RunDeadlineError()),
+    deadlineMs
+  );
+  try {
+    return await runBatch(options, deadline.signal, deadlineMs);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runBatch(
+  options: RunOptions,
+  signal: AbortSignal,
+  deadlineMs: number
+): Promise<SummarizeResult> {
   const now = options.now ?? Date.now;
   const startedAt = now();
+  const startBudgetMs = options.startBudgetMs ?? START_BUDGET_MS;
+  const timeLeft = () => Math.max(1, startedAt + deadlineMs - now());
 
-  const stale = await dnaAdminFetch<{ data?: StaleProduct[] }>(
-    "/admin/review_summaries/stale",
-    { query: { limit: STALE_LIMIT } }
+  const stale = await untilAborted(
+    dnaAdminFetch<{ data?: StaleProduct[] }>("/admin/review_summaries/stale", {
+      query: { limit: STALE_LIMIT },
+      signal
+    }),
+    signal
   );
   const queue = (stale?.data ?? []).slice(0, STALE_LIMIT);
   const result: SummarizeResult = { processed: 0, failed: 0, skipped: 0 };
@@ -120,7 +182,8 @@ export async function runSummarizeBatch(
       input = await dnaAdminFetch<ReviewsForSummary>(
         `/admin/products/${encodeURIComponent(
           String(productId)
-        )}/reviews_for_summary`
+        )}/reviews_for_summary`,
+        { signal }
       );
     } catch (error) {
       if (isDnaApiError(error) && error.status === 404) return "skipped";
@@ -129,7 +192,12 @@ export async function runSummarizeBatch(
 
     let body: ReviewSummaryPutBody;
     try {
-      body = await summarizeProduct(input, options);
+      body = await summarizeProduct(input, {
+        client: options.client,
+        sampleMax: options.sampleMax,
+        signal,
+        timeoutMs: timeLeft()
+      });
     } catch (error) {
       if (
         error instanceof ReviewSummaryError &&
@@ -143,7 +211,7 @@ export async function runSummarizeBatch(
     try {
       await dnaAdminFetch(
         `/admin/review_summaries/${encodeURIComponent(String(productId))}`,
-        { method: "PUT", body }
+        { method: "PUT", body, signal }
       );
     } catch (error) {
       if (isDnaApiError(error) && error.status === 503) {
@@ -161,14 +229,22 @@ export async function runSummarizeBatch(
     while (next < queue.length) {
       const item = queue[next];
       next += 1;
-      if (stopped || now() - startedAt > START_BUDGET_MS) {
+      if (stopped || signal.aborted || now() - startedAt > startBudgetMs) {
         result.skipped += 1;
         continue;
       }
       try {
-        const outcome = await processOne(item);
+        const outcome = await untilAborted(processOne(item), signal);
         result[outcome] += 1;
       } catch (error) {
+        if (signal.aborted) {
+          // Cut off by the run deadline: nothing was saved, so it stays stale.
+          result.skipped += 1;
+          console.error(
+            `[reviews/summarize] product ${item.product_id} stopped: run deadline`
+          );
+          continue;
+        }
         result.failed += 1;
         // Ids and statuses only: never review text, output or secrets.
         console.error(

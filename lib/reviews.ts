@@ -3,7 +3,9 @@
  * JSON-LD). See docs/plans/2026-11-26-product-reviews-design.md.
  */
 import { DnaApiError, isDnaApiError } from "./api/dnaFetch";
+import { md5Hex } from "./upload/md5";
 import type {
+  AttributeRatings,
   ProductRatingAttributes,
   ReportReason,
   ReviewStatus,
@@ -90,6 +92,15 @@ export const questionAnchorId = (id: number | string) => `question-${id}`;
 /** The question id in a `#question-<id>` hash, or null. */
 export const parseQuestionHash = (hash: string | null | undefined) => {
   const match = /^#?question-(\d+)$/.exec(hash || "");
+  return match ? Number(match[1]) : null;
+};
+
+/** `#review-<id>` anchors on review cards (the Google review feed links there). */
+export const reviewAnchorId = (id: number | string) => `review-${id}`;
+
+/** The review id in a `#review-<id>` hash, or null. */
+export const parseReviewHash = (hash: string | null | undefined) => {
+  const match = /^#?review-(\d+)$/.exec(hash || "");
   return match ? Number(match[1]) : null;
 };
 
@@ -180,9 +191,130 @@ export const bipolarPercent = (value: number): number =>
 /** localStorage key for the anonymous voter id sent as `X-Visitor-Id`. */
 export const VISITOR_ID_KEY = "dna_visitor_id";
 
-/** localStorage key for a composer draft (text fields only). */
-export const reviewDraftKey = (productId: string | number) =>
+/**
+ * localStorage key for a composer draft (text fields only), scoped to whoever
+ * is writing it (`reviewDraftOwner`), so another account or email link on the
+ * same browser never gets someone else's text or name.
+ */
+export const reviewDraftKey = (owner: string, productId: string | number) =>
+  `dna_review_draft_${owner}_${productId}`;
+
+/** The unscoped key drafts used before they were scoped; only ever removed. */
+export const legacyReviewDraftKey = (productId: string | number) =>
   `dna_review_draft_${productId}`;
+
+/**
+ * Who a composer draft belongs to: the email link's review request (a hash of
+ * its token, so the token itself never lands in storage) or else the signed-in
+ * account. Null when there is neither, and then no draft is kept.
+ */
+export const reviewDraftOwner = ({
+  userId,
+  reviewToken
+}: {
+  userId?: string | null;
+  reviewToken?: string | null;
+}): string | null => {
+  if (reviewToken) {
+    return `t${md5Hex(new TextEncoder().encode(reviewToken)).slice(0, 16)}`;
+  }
+  return userId ? `u${userId}` : null;
+};
+
+/**
+ * The answers to keep from a saved review: only keys the form still asks
+ * about. The API rejects answers to questions that were removed since.
+ */
+export const currentAnswers = (
+  answers: AttributeRatings | null | undefined,
+  questions: ReadonlyArray<{ key: string }>
+): AttributeRatings => {
+  const keys = new Set(questions.map((question) => question.key));
+  const kept: AttributeRatings = {};
+  Object.keys(answers || {}).forEach((key) => {
+    if (keys.has(key)) kept[key] = (answers as AttributeRatings)[key];
+  });
+  return kept;
+};
+
+/* Helpful votes --------------------------------------------------------- */
+
+/** A browser's remembered votes: `{ [reviewId]: helpful }`. */
+export type ReviewVoteMap = Record<string, boolean>;
+
+/**
+ * Whose votes the browser remembers: the signed-in account, else the
+ * anonymous visitor (`X-Visitor-Id`). The server counts votes the same way.
+ */
+export const reviewVoterKey = (userId: string | null | undefined): string =>
+  userId ? `user:${userId}` : "visitor";
+
+/** localStorage key holding one voter's remembered votes. */
+export const reviewVotesStorageKey = (voter: string) =>
+  `dna_review_votes:${voter}`;
+
+/** `votes` with one review's entry set to `vote`, or removed when there is none. */
+export const withReviewVote = (
+  votes: ReviewVoteMap,
+  reviewId: number | string,
+  vote: boolean | null | undefined
+): ReviewVoteMap => {
+  const next = { ...votes };
+  if (vote === null || vote === undefined) delete next[String(reviewId)];
+  else next[String(reviewId)] = vote;
+  return next;
+};
+
+interface VoteCounts {
+  id: number;
+  helpful_count: number;
+  unhelpful_count: number;
+}
+interface VoteCountPages<R extends VoteCounts = VoteCounts> {
+  pages: Array<{ data?: R[] }>;
+}
+
+const findReview = (
+  snapshot: unknown,
+  reviewId: number
+): VoteCounts | undefined => {
+  const pages = (snapshot as Partial<VoteCountPages> | undefined)?.pages;
+  if (!Array.isArray(pages)) return undefined;
+  for (const page of pages) {
+    const found = (page?.data || []).find((review) => review.id === reviewId);
+    if (found) return found;
+  }
+  return undefined;
+};
+
+/**
+ * Rolls one review's helpful counts in a cached list back to a snapshot,
+ * leaving every other review (and votes that landed since) as they are now.
+ */
+export const restoreReviewCounts = <T>(
+  current: T,
+  snapshot: unknown,
+  reviewId: number
+): T => {
+  const before = findReview(snapshot, reviewId);
+  const pages = (current as Partial<VoteCountPages> | undefined)?.pages;
+  if (!before || !Array.isArray(pages)) return current;
+  return {
+    ...current,
+    pages: pages.map((page) => ({
+      ...page,
+      data: (page?.data || []).map((review) =>
+        review.id === reviewId
+          ? {
+              ...review,
+              helpful_count: before.helpful_count,
+              unhelpful_count: before.unhelpful_count
+            }
+          : review
+      )
+    }))
+  };
+};
 
 const randomId = (): string => {
   const cryptoApi =

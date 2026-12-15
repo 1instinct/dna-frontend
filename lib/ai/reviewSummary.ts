@@ -543,11 +543,21 @@ export function validateSummaryOutput(
 type BetaMessage = Anthropic.Beta.Messages.BetaMessage;
 type BetaCreateParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
 
+/** The per-request options of the SDK's `create` this module sends. */
+export interface ReviewSummaryRequestOptions {
+  signal?: AbortSignal;
+  /** Per-attempt timeout in ms (the SDK's own default otherwise). */
+  timeout?: number;
+}
+
 /** The slice of the SDK client this module uses (lets tests inject one). */
 export interface ReviewSummaryClient {
   beta: {
     messages: {
-      create(params: BetaCreateParams): PromiseLike<BetaMessage>;
+      create(
+        params: BetaCreateParams,
+        options?: ReviewSummaryRequestOptions
+      ): PromiseLike<BetaMessage>;
     };
   };
 }
@@ -555,6 +565,10 @@ export interface ReviewSummaryClient {
 export interface SummarizeOptions {
   client?: ReviewSummaryClient;
   sampleMax?: number;
+  /** Aborts the Claude request (and its retries), e.g. at a run deadline. */
+  signal?: AbortSignal;
+  /** Caps the request's timeout, e.g. at the time left before a deadline. */
+  timeoutMs?: number;
 }
 
 /** Room for adaptive thinking plus a short JSON reply. */
@@ -602,8 +616,14 @@ export async function summarizeProduct(
     options.sampleMax ?? DEFAULT_SAMPLE_MAX
   );
   const client = options.client ?? getAnthropicClient();
+  const requestOptions: ReviewSummaryRequestOptions = {};
+  if (options.signal) requestOptions.signal = options.signal;
+  if (options.timeoutMs !== undefined) {
+    requestOptions.timeout = Math.max(1, Math.floor(options.timeoutMs));
+  }
   const response = await client.beta.messages.create(
-    buildReviewSummaryRequest({ ...input, reviews }, sample)
+    buildReviewSummaryRequest({ ...input, reviews }, sample),
+    requestOptions
   );
 
   switch (response.stop_reason) {

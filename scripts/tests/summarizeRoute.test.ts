@@ -11,7 +11,11 @@ import type { NextApiRequest, NextApiResponse } from "next";
 
 import { resetAnthropicClient } from "../../lib/ai/anthropic";
 import { REVIEW_SUMMARY_SCHEMA } from "../../lib/ai/reviewSummary";
-import handler from "../../pages/api/internal/reviews/summarize";
+import handler, {
+  runSummarizeBatch,
+  RUN_DEADLINE_MS,
+  START_BUDGET_MS
+} from "../../pages/api/internal/reviews/summarize";
 
 const ADMIN = "https://admin.test";
 const ENV = {
@@ -26,6 +30,7 @@ interface Recorded {
   method: string;
   headers: Headers;
   body: unknown;
+  signal?: AbortSignal | null;
 }
 
 const originalFetch = globalThis.fetch;
@@ -79,7 +84,22 @@ const anthropicMessage = (overrides: Record<string, unknown> = {}) => ({
   ...overrides
 });
 
-type Router = (r: Recorded) => Response;
+type Router = (r: Recorded) => Response | Promise<Response>;
+
+/** A response that never comes: rejects only when the request is aborted. */
+const hang = (r: Recorded) =>
+  new Promise<Response>((_resolve, reject) => {
+    const signal = r.signal;
+    if (!signal) return;
+    const fail = () =>
+      reject(
+        signal.reason instanceof Error
+          ? signal.reason
+          : new DOMException("aborted", "AbortError")
+      );
+    if (signal.aborted) fail();
+    else signal.addEventListener("abort", fail, { once: true });
+  });
 
 const installFetch = (route: Router) => {
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
@@ -102,7 +122,8 @@ const installFetch = (route: Router) => {
       url,
       method: (init?.method || "GET").toUpperCase(),
       headers: new Headers(init?.headers as HeadersInit),
-      body
+      body,
+      signal: init?.signal
     };
     calls.push(recorded);
     return route(recorded);
@@ -359,5 +380,81 @@ describe("end to end (fetch and Anthropic mocked)", () => {
         .length,
       0
     );
+  });
+});
+
+describe("time limits", () => {
+  it("answers before the caller's 300 s read timeout", () => {
+    assert.ok(START_BUDGET_MS < RUN_DEADLINE_MS);
+    assert.ok(RUN_DEADLINE_MS <= 300_000 - 20_000, "time left to respond");
+  });
+
+  it("doesn't start products after the start budget", async () => {
+    let t = 0;
+    const result = await runSummarizeBatch({
+      now: () => {
+        const value = t;
+        t = START_BUDGET_MS + 1;
+        return value;
+      }
+    });
+    assert.deepEqual(result, { processed: 0, failed: 0, skipped: 3 });
+    assert.equal(
+      calls.filter((c) => c.url.includes("/reviews_for_summary")).length,
+      0
+    );
+  });
+
+  it("aborts a Claude call still running at the run deadline", async () => {
+    installFetch((r) =>
+      r.url.startsWith("https://api.anthropic.com/")
+        ? hang(r)
+        : defaultRouter(r)
+    );
+    const started = Date.now();
+    const result = await runSummarizeBatch({ deadlineMs: 300 });
+    assert.ok(Date.now() - started < 5_000, "returns at the deadline");
+    // 1 and 2 were cut off mid-call (stay stale), 3 is a 404.
+    assert.deepEqual(result, { processed: 0, failed: 0, skipped: 3 });
+    const claude = calls.filter((c) =>
+      c.url.startsWith("https://api.anthropic.com/")
+    );
+    assert.ok(claude.length >= 1);
+    claude.forEach((c) => assert.equal(c.signal?.aborted, true, "aborted"));
+    assert.equal(calls.filter((c) => c.method === "PUT").length, 0);
+    assert.ok(logs.join("\n").includes("stopped: run deadline"));
+  });
+
+  it("aborts a dna-admin request still running at the run deadline", async () => {
+    installFetch((r) =>
+      r.url.endsWith("/reviews_for_summary") ? hang(r) : defaultRouter(r)
+    );
+    const started = Date.now();
+    const result = await runSummarizeBatch({ deadlineMs: 300 });
+    assert.ok(Date.now() - started < 5_000, "returns at the deadline");
+    assert.deepEqual(result, { processed: 0, failed: 0, skipped: 3 });
+    const slow = calls.filter((c) => c.url.endsWith("/reviews_for_summary"));
+    assert.equal(slow.length, 3);
+    slow.forEach((c) => {
+      assert.ok(c.signal, "sent with a signal");
+      assert.equal(c.signal?.aborted, true, "aborted");
+    });
+    assert.equal(
+      calls.filter((c) => c.url.startsWith("https://api.anthropic.com/"))
+        .length,
+      0
+    );
+  });
+
+  it("a request that ignores the abort still can't hold the response", async () => {
+    installFetch((r) =>
+      r.url.endsWith("/reviews_for_summary")
+        ? new Promise<Response>(() => undefined)
+        : defaultRouter(r)
+    );
+    const started = Date.now();
+    const result = await runSummarizeBatch({ deadlineMs: 300 });
+    assert.ok(Date.now() - started < 5_000, "returns at the deadline");
+    assert.deepEqual(result, { processed: 0, failed: 0, skipped: 3 });
   });
 });

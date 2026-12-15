@@ -736,7 +736,7 @@ const installMocks = async (page, state = {}) => {
     }
     if ((m = p.match(/^\/api\/v1\/products\/([^/]+)\/reviews$/))) {
       const ratings = url.searchParams.getAll("rating[]").map(Number);
-      let rows = REVIEWS.slice();
+      let rows = (state.reviews || REVIEWS).slice();
       if (ratings.length) rows = rows.filter((r) => ratings.includes(r.rating));
       if (url.searchParams.get("with_photos") === "1")
         rows = rows.filter((r) => r.photos.length);
@@ -847,6 +847,8 @@ const installMocks = async (page, state = {}) => {
     if ((m = p.match(/^\/api\/v1\/products\/([^/]+)\/questions$/))) {
       if (state.questionsDisabled)
         return json(route, 503, { error: "Not enabled", code: "not_enabled" });
+      if (state.questionsError && method === "GET")
+        return json(route, 500, { error: "Internal server error" });
       if (method === "POST") {
         if (!signedIn) return json(route, 401, { error: "Sign in" });
         if (state.askLimited)
@@ -1323,9 +1325,13 @@ const CHECKS = [
       await dialog
         .getByLabel("Your review")
         .fill("Wore it all week. The rib holds its shape.");
-      // The draft autosaves to localStorage.
+      // The draft autosaves to localStorage, under the signed-in account.
       await page.waitForFunction(
-        (slug) => !!localStorage.getItem(`dna_review_draft_${slug}`),
+        (slug) =>
+          Object.keys(localStorage).some(
+            (key) =>
+              key.startsWith("dna_review_draft_u") && key.endsWith(`_${slug}`)
+          ),
         SLUG
       );
       await dialog.getByRole("button", { name: "Add photos" }).click();
@@ -1368,7 +1374,11 @@ const CHECKS = [
       );
       assert.strictEqual(
         await page.evaluate(
-          (slug) => localStorage.getItem(`dna_review_draft_${slug}`),
+          (slug) =>
+            Object.keys(localStorage).find(
+              (key) =>
+                key.startsWith("dna_review_draft_") && key.endsWith(`_${slug}`)
+            ) || null,
           SLUG
         ),
         null,
@@ -2111,6 +2121,69 @@ const CHECKS = [
         /Reviews \(128\)/i
       );
       await off.context.close();
+    }
+  },
+  {
+    name: "Questions tab stays after a failed load, and its retry works",
+    run: async (browser) => {
+      const state = { questionsError: true };
+      const { context, page, errors } = await open(browser, `/${SLUG}`, {
+        state
+      });
+      await scrollToReviews(page);
+      const tab = page.getByRole("tab", { name: /^Questions$/ });
+      await tab.waitFor({ timeout: PAGE_TIMEOUT });
+      await tab.click();
+      const retry = page.getByRole("button", { name: "Try again" });
+      await page
+        .getByText("We couldn't load the questions right now.")
+        .waitFor({ timeout: PAGE_TIMEOUT });
+      state.questionsError = false;
+      await retry.click();
+      await page
+        .locator("#question-31")
+        .getByText("Is the fabric see-through in the white?")
+        .waitFor();
+      await page.getByRole("tab", { name: /Questions \(2\)/ }).waitFor();
+      assert.deepStrictEqual(errors, []);
+      await context.close();
+    }
+  },
+  {
+    name: "Review deep link (#review-<id>) loads pages until the review and focuses it",
+    run: async (browser) => {
+      // Three pages of five: the linked review is on the last one.
+      const reviews = REVIEWS.concat(
+        Array.from({ length: 10 }, (_, i) => ({
+          ...REVIEWS[i % REVIEWS.length],
+          id: 1001 + i,
+          title: `Older review ${i + 1}`,
+          photos: []
+        }))
+      );
+      const { context, page, calls, errors } = await open(
+        browser,
+        `/${SLUG}#review-1010`,
+        { state: { reviews } }
+      );
+      await page.waitForFunction(
+        () => document.activeElement?.id === "review-1010",
+        null,
+        { timeout: PAGE_TIMEOUT }
+      );
+      const reviewsTab = page.getByRole("tab", { name: /Reviews/ });
+      if (await reviewsTab.count()) {
+        assert.strictEqual(
+          await reviewsTab.first().getAttribute("aria-selected"),
+          "true"
+        );
+      }
+      const pages = calls
+        .filter((c) => c.path === `/api/v1/products/${SLUG}/reviews`)
+        .map((c) => new URLSearchParams(c.search).get("page"));
+      assert.ok(pages.includes("3"), `paged to the review: ${pages}`);
+      assert.deepStrictEqual(errors, []);
+      await context.close();
     }
   }
 ];

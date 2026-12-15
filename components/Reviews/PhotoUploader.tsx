@@ -118,6 +118,12 @@ export const PhotoUploader = ({
     onBusyChange?.(busy > 0);
   }, [busy, onBusyChange]);
 
+  // Busy ends with this uploader: a parent that outlives it must not stay
+  // stuck on a resize nothing will report the end of.
+  const onBusyChangeRef = useRef(onBusyChange);
+  onBusyChangeRef.current = onBusyChange;
+  useEffect(() => () => onBusyChangeRef.current?.(false), []);
+
   const addFiles = async (fileList: FileList | null) => {
     const files = Array.from(fileList || []);
     if (inputRef.current) inputRef.current.value = "";

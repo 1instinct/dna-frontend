@@ -451,6 +451,40 @@ describe("summarizeProduct", () => {
     assert.equal(calls.length, 0);
   });
 
+  it("passes the abort signal and timeout to the API call", async () => {
+    const seen: unknown[] = [];
+    const client: ReviewSummaryClient = {
+      beta: {
+        messages: {
+          create: async (_params, options) => {
+            seen.push(options);
+            return message({
+              content: [
+                textBlock(
+                  JSON.stringify({
+                    headline: "Soft",
+                    summary: "Reviewers like it.",
+                    pros: [],
+                    cons: [],
+                    fit_consensus: null
+                  })
+                )
+              ]
+            });
+          }
+        }
+      }
+    };
+    const controller = new AbortController();
+    await summarizeProduct(input, {
+      client,
+      signal: controller.signal,
+      timeoutMs: 1234.7
+    });
+    await summarizeProduct(input, { client });
+    assert.deepEqual(seen, [{ signal: controller.signal, timeout: 1234 }, {}]);
+  });
+
   it("builds a request without a client", () => {
     const params = buildReviewSummaryRequest(input, input.reviews);
     assert.equal(params.max_tokens > 1000, true);
