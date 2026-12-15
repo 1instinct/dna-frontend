@@ -56,7 +56,13 @@ class MyDocument extends Document {
   }
   render() {
     const { page, props: nextProps } = this.props.__NEXT_DATA__;
-    const robots = robotsContent(page, nextProps?.pageProps);
+    // Review link pages carry a secret token in the URL: GA gets a redacted URL, the
+    // Facebook pixel and CRM tracker don't load at all (config/tracking.ts), and the
+    // page is never indexed.
+    const privatePage = tracking.isPrivatePage(page);
+    const robots = privatePage
+      ? "noindex"
+      : robotsContent(page, nextProps?.pageProps);
     const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://instinct.is";
     const siteTitle =
       process.env.NEXT_PUBLIC_PAGE_TITLE ||
@@ -76,16 +82,19 @@ class MyDocument extends Document {
     const facebookSlug =
       process.env.NEXT_PUBLIC_FACEBOOK_SLUG || "materialinstinct";
 
-    const OpenGraphObject = `
-        "@context": "http://schema.org",
-        "@type": "Organization",
-        "url": "${siteUrl}",
-        "contactPoint": [{
+    // Built as an object and serialized so the JSON-LD is always valid.
+    const OpenGraphObject = JSON.stringify({
+      "@context": "http://schema.org",
+      "@type": "Organization",
+      url: siteUrl,
+      contactPoint: [
+        {
           "@type": "ContactPoint",
-          "telephone": "${sitePhone}",
-          "contactType": "General Inquiry"
-        }]
-      `;
+          telephone: sitePhone,
+          contactType: "General Inquiry"
+        }
+      ]
+    }).replace(/</g, "\\u003c");
 
     const FacebookPixelObject = `
         !function(f,b,e,v,n,t,s)
@@ -152,11 +161,18 @@ class MyDocument extends Document {
             rel="stylesheet"
             href="https://fonts.googleapis.com/css?family=Roboto:300,400,500,700&display=swap"
           />
-          <script type="application/ld+json">{OpenGraphObject}</script>
           <script
-            src="https://js.stripe.com/v3/"
-            type="text/javascript"
-          ></script>
+            type="application/ld+json"
+            dangerouslySetInnerHTML={{ __html: OpenGraphObject }}
+          />
+          {/* Checkout loads Stripe.js itself (loadStripe from @stripe/stripe-js/pure); this early
+              copy is skipped on review link pages so Stripe never sees their token. */}
+          {!privatePage && (
+            <script
+              src="https://js.stripe.com/v3/"
+              type="text/javascript"
+            ></script>
+          )}
           <script
             async
             type="text/javascript"
@@ -175,9 +191,11 @@ class MyDocument extends Document {
                 window.dataLayer = window.dataLayer || [];
                 function gtag(){dataLayer.push(arguments);}
                 gtag('js', new Date());
+                var gaPath = window.location.pathname.replace(/^\\/review\\/[^/]+/, '/review/[token]');
                 gtag('config', "${tracking.GA_TRACKING_CODE}", {
                   'send_page_view': true,
-                  'page_path': window.location.pathname,
+                  'page_path': gaPath,
+                  'page_location': window.location.origin + gaPath,
                   'debug_mode': ${tracking.GA_DEBUG_MODE},
                 });
               `
@@ -186,20 +204,26 @@ class MyDocument extends Document {
           <script
             src={`https://maps.googleapis.com/maps/api/js?key=${process.env.NEXT_PUBLIC_GOOGLE_PLACES_API_KEY}&libraries=places`}
           />
-          <script dangerouslySetInnerHTML={{ __html: FacebookPixelObject }} />
-          <script
-            src="https://crm-api.instinct.is/js/external-tracking.js"
-            data-tracking-id={process.env.NEXT_PUBLIC_GHL_TRACKING_ID}
-          />
-          <noscript>
-            <img
-              height="1"
-              width="1"
-              alt=""
-              style={{ display: "none" }}
-              src={`https://www.facebook.com/tr?id=${tracking.FB_PIXEL_ID}&ev=PageView&noscript=1`}
-            />
-          </noscript>
+          {!privatePage && (
+            <>
+              <script
+                dangerouslySetInnerHTML={{ __html: FacebookPixelObject }}
+              />
+              <script
+                src="https://crm-api.instinct.is/js/external-tracking.js"
+                data-tracking-id={process.env.NEXT_PUBLIC_GHL_TRACKING_ID}
+              />
+              <noscript>
+                <img
+                  height="1"
+                  width="1"
+                  alt=""
+                  style={{ display: "none" }}
+                  src={`https://www.facebook.com/tr?id=${tracking.FB_PIXEL_ID}&ev=PageView&noscript=1`}
+                />
+              </noscript>
+            </>
+          )}
         </Head>
         <body>
           <style

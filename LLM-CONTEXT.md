@@ -32,7 +32,7 @@ Next.js-based e-commerce frontend for DNA, integrated with a **custom Spree 4.2 
 ### Styling
 
 - **Tailwind CSS 3**: Utility classes, configured in `tailwind.config.ts`
-- **shadcn/ui**: Radix-based primitives in `components/ui/` (`components.json`)
+- **shadcn/ui**: Radix-based primitives in `components/ui/` (`components.json`), including the review `Rating` / `RatingInput` stars
 - **Theme tokens**: CSS variables in `styles/globals.css`; `cn()` from `@lib/utils` composes classes
 - Emotion and Material-UI were removed; do not reintroduce them
 
@@ -60,6 +60,33 @@ import { useProducts } from "@hooks/useProducts";
 // All query keys centralized in hooks/queryKeys.ts
 import { QueryKeys } from "@hooks/queryKeys";
 ```
+
+Custom dna-admin endpoints (`/api/v1/*`: reviews, profiles, favorites, ...) use the typed wrapper in `lib/api/dnaFetch.ts` instead of hand-built `fetch` headers:
+
+```typescript
+import { dnaFetch, DnaApiError } from "@lib/api/dnaFetch";
+
+// Base URL, optional Bearer (no storefront key), envelope unwrap, typed errors
+const summary = await dnaFetch<ReviewSummary>(
+  `/products/${slug}/review_summary`,
+  { query: { scope: "retail" }, auth: "optional" }
+);
+```
+
+### Product reviews (read path)
+
+- Contract: `docs/plans/2026-11-26-reviews-api-contract.md`. Types in `types/reviews.ts`, helpers in `lib/reviews.ts`, hooks in `hooks/useReviews` (`useReviewSummary`, `useProductReviews`), UI in `components/Reviews/`.
+- **`NEXT_PUBLIC_REVIEWS_ENABLED=true`** turns it on. Anything else ships dark: no stars on cards or the PDP, no reviews section, no product JSON-LD, no SSR review fetches.
+- `scope` is `retail` for shoppers and `all` for wholesale accounts (`useWholesaleMode()`), `wholesale` under the "Wholesale only" chip. A 403 falls back to retail.
+- `pages/[slug].tsx` `getServerSideProps`: once `resolveSlug` confirms a visible product, it prefetches the product, the retail summary, the first 5 retail reviews and the first page of answered questions into the React Query cache (dehydrated). Each fetch is best-effort with a 2.5 s timeout; failures fall back to client fetching.
+- Compliance: default sort is "Most helpful"; never hide or down-rank low ratings.
+
+### Review request email page (M4)
+
+- `pages/review/[token].tsx` → `components/Reviews/ReviewRequest/`. Public and `noindex`; the token is the credential (no Bearer). `useReviewRequest(token)` / `useOptOutReviewRequest(token)` in `hooks/useReviews`.
+- Reuses `ReviewComposer` in `mode="page"` with `form` (built from the request), `reviewToken` (writes send `X-Review-Token`, via `useCreateReview({ reviewToken })` / `useUpdateReview({ reviewToken })`) and `queue` (the page decides the next item).
+- `?item=&rating=` preselects a star, then is removed from the URL. `?opt_out=1` only POSTs after a Confirm click (mail scanners open links). 404 / `invalid_token` → expired-link page.
+- The store-review step waits for M5: see `STORE_REVIEW_STEP` in `ReviewRequestFlow.tsx`.
 
 ### Mutations with Cache Invalidation
 
@@ -128,6 +155,7 @@ import { cn } from "@lib/utils";
 
 ```
 components/        # React components (atomic design approach)
+  ui/             # shadcn/ui primitives (Tailwind + Radix)
   shared/         # Reusable UI primitives
   CartSidebar/    # Cart slide-out panel
   Header/         # Main navigation
@@ -140,6 +168,10 @@ hooks/            # React Query hooks and custom hooks
 pages/            # Next.js pages (file-based routing)
   _app.tsx        # Global app wrapper
   _document.tsx   # Custom HTML document
+
+lib/              # Shared helpers
+  utils.ts        # cn() class-name helper
+  api/dnaFetch.ts # Typed fetch wrapper for custom /api/v1 endpoints
 
 config/           # Configuration modules
   spree.ts        # Spree client initialization
@@ -262,7 +294,7 @@ try {
 
 ## Deployment
 
-- Dockerfile included for containerization
+- Dockerfile included for containerization (`node:22-bullseye`)
 - Kubernetes configs: `k8-*.yml`
 - Heroku ready: `Procfile`
 - Environment-specific configs in `config/`

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/router";
 import { v1 } from "@lib/api/v1";
 import { readRef, refFromUrl, restoreRef, writeRef } from "@lib/affiliate/ref";
+import { redactTrackingUrl } from "@config/tracking";
 
 const CLICK_SEEN_KEY = "aff_ref_click";
 
@@ -31,7 +32,8 @@ export const RefCapture = () => {
       if (!code) return;
 
       const previous = readRef();
-      const path = window.location.pathname;
+      // A review link's path carries its secret token (config/tracking.ts).
+      const path = redactTrackingUrl(window.location.pathname);
       // Last click wins: a new visit through a link restarts its window.
       writeRef(code, previous?.code === code ? previous.days : undefined);
       if (clickSeen(`${code}:${path}`)) return;

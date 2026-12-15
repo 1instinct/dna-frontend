@@ -3,6 +3,7 @@
 // cart's order token. Client only.
 
 import { getStoredUtmParams } from "../../hooks/useUtmParams";
+import { redactTrackingUrl } from "../../config/tracking";
 import type { ChatEnv } from "./session";
 import type { VisitPayload } from "./types";
 import type { VisitEnv } from "./visits";
@@ -59,9 +60,11 @@ export function currentUtm(): VisitPayload["utm"] | undefined {
 }
 
 export const browserVisitEnv = (): VisitEnv => ({
-  href: () => window.location.href,
+  // Review link pages carry a secret token in the URL (config/tracking.ts);
+  // the redacted URL also becomes the next page's referrer.
+  href: () => redactTrackingUrl(window.location.href),
   title: () => document.title,
-  initialReferrer: () => document.referrer || "",
+  initialReferrer: () => redactTrackingUrl(document.referrer || ""),
   isVisible,
   onVisibilityChange,
   orderToken: readOrderToken,

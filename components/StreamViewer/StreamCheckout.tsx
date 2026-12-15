@@ -14,7 +14,9 @@ import {
   getShippingMethods,
   getPaymentMethods
 } from "@hooks/useCheckout";
-import { loadStripe } from "@stripe/stripe-js";
+// The /pure entry doesn't inject Stripe.js on import, only when loadStripe() runs, so pages
+// that never show checkout (e.g. the review link page, whose URL holds a token) don't load it.
+import { loadStripe } from "@stripe/stripe-js/pure";
 import {
   Elements,
   CardElement,
@@ -25,9 +27,12 @@ import Image from "next/image";
 import { LoginDialog } from "@components/Login/LoginDialog";
 import { cn } from "@lib/utils";
 
-const stripePromise = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
-  ? loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY)
-  : null;
+let stripePromise: ReturnType<typeof loadStripe> | null = null;
+const getStripe = () => {
+  const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+  if (!key) return null;
+  return (stripePromise ??= loadStripe(key));
+};
 
 const addressSchema = Yup.object({
   firstName: Yup.string().required("Required"),
@@ -745,7 +750,7 @@ const CheckoutWizard: React.FC<{ onClose: () => void; id: string }> = ({
 
       {/* Step 3: Payment */}
       {currentStep === 3 && (
-        <Elements stripe={stripePromise}>
+        <Elements stripe={getStripe()}>
           <PaymentStep
             onBack={() => setCurrentStep(2)}
             onComplete={(orderNum) => {

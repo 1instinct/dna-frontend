@@ -13,6 +13,8 @@ import { useRouter } from "next/router";
 import Head from "next/head";
 import * as tracking from "../config/tracking";
 import { captureUtmParams } from "../hooks/useUtmParams";
+import { useWholesaleMode } from "../hooks/useWholesaleMode";
+import { Toaster } from "../components/ui/toaster";
 
 // Styles
 import "../styles/globals.css";
@@ -35,9 +37,15 @@ const DEFAULT_TITLE =
 // is made inert, so keyboard and screen reader users don't move through controls they can't see.
 const FULLSCREEN_ROUTES = ["/tv/[streamId]"];
 
-export default function MyApp({ Component, pageProps }: AppProps) {
+// Rendered inside AuthProvider so it can read the signed-in user.
+const PageWithMode = ({ Component, pageProps }: AppProps) => {
+  const wholesale = useWholesaleMode();
+  return <Component {...pageProps} wholesale={wholesale} />;
+};
+
+export default function MyApp(appProps: AppProps): JSX.Element {
+  const { pageProps } = appProps;
   const [queryClient] = useState(() => new QueryClient());
-  const [wholesale, setWholesale] = useState(false);
   const router = useRouter();
   const chromeInert = FULLSCREEN_ROUTES.includes(router.pathname)
     ? // React 18 has no typed `inert` prop; the empty string sets the attribute.
@@ -88,10 +96,12 @@ export default function MyApp({ Component, pageProps }: AppProps) {
     );
   }
 
+  // Hydrate wraps AuthProvider so SSR pages can seed the "auth-user" query
+  // (see pages/[slug].tsx) before AuthProvider decides to render.
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <Hydrate state={pageProps.dehydratedState}>
+      <Hydrate state={pageProps.dehydratedState}>
+        <AuthProvider>
           <Head>
             <title>{DEFAULT_TITLE}</title>
             <meta
@@ -129,16 +139,17 @@ export default function MyApp({ Component, pageProps }: AppProps) {
                 tabIndex={-1}
                 className="flex min-h-0 flex-1 flex-col overflow-auto focus:outline-none"
               >
-                <Component {...pageProps} wholesale={wholesale} />
+                <PageWithMode {...appProps} />
               </main>
               {/* Chat widget and visit tracking: nothing loads unless their flags are on. */}
               <StorefrontChat
                 hideWidget={FULLSCREEN_ROUTES.includes(router.pathname)}
               />
             </div>
+            <Toaster />
           </AppPresenceProvider>
-        </Hydrate>
-      </AuthProvider>
+        </AuthProvider>
+      </Hydrate>
     </QueryClientProvider>
   );
 }

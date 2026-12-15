@@ -1,16 +1,20 @@
 import React from "react";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { Search, Package, Palette, CreditCard, User } from "lucide-react";
+import { Search, Package, Palette, CreditCard, User, Star } from "lucide-react";
 import { Library } from "lucide-react";
 import { Sparkles } from "lucide-react";
 import { marketplaceEnabled } from "../../lib/marketplace";
 import { cn } from "@lib/utils";
+import { REVIEWS_ENABLED } from "@lib/reviews";
 import { Layout } from "../../components/Layout";
 import { BadgePercent } from "lucide-react";
 
 const navItems = [
   { label: "Order History", href: "/account/orders", icon: Package },
+  ...(REVIEWS_ENABLED
+    ? [{ label: "Reviews", href: "/account/reviews", icon: Star }]
+    : []),
   { label: "Library", href: "/account/library", icon: Library },
   ...(marketplaceEnabled()
     ? [{ label: "Creator", href: "/account/creator", icon: Sparkles }]

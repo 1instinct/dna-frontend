@@ -63,6 +63,7 @@ This is a **production Next.js 13 e-commerce application** using the **Pages Rou
 ```
 components/          # React components
   shared/           # Reusable UI primitives (Button, Logo, etc.)
+  ui/               # shadcn/ui primitives (Tailwind + Radix)
   ComponentName/
     index.ts                      # Barrel export
     ComponentName.tsx             # Component logic and Tailwind markup
@@ -77,7 +78,7 @@ hooks/              # React Query hooks
 pages/              # Next.js Pages Router
   _app.tsx          # App wrapper with providers
   _document.tsx     # Custom HTML document
-  [productSlug].tsx # Dynamic product pages
+  [slug].tsx        # Dynamic product pages
   api/              # API routes
 
 config/             # Configuration
@@ -85,9 +86,11 @@ config/             # Configuration
   storage.ts        # Token/localStorage utilities
   auth.ts           # Auth provider with react-query-auth
 
+lib/                # Shared helpers
+  utils.ts          # cn() class-name helper
+  api/dnaFetch.ts   # Typed fetch wrapper for custom /api/v1 endpoints
+types/              # Hand-written API types (e.g. reviews.ts)
 typings/            # Custom TypeScript definitions
-components/ui/      # shadcn/ui primitives (Button, Dialog, Select, ...)
-lib/utils.ts        # cn() class helper
 styles/             # globals.css (Tailwind layers, theme CSS variables), fonts.css
 utilities/          # Helper functions and constants
 ```
@@ -156,6 +159,17 @@ export const useResource = (id: string) => {
     staleTime: 30000
   });
 };
+
+// Custom dna-admin endpoints (/api/v1/*) use lib/api/dnaFetch.ts, which adds
+// the base URL, optional Bearer / X-Review-Token (no storefront key), unwraps the
+// { response_code, response_message, response_data } envelope and throws
+// DnaApiError (status, message, fieldErrors):
+//
+//   import { dnaFetch } from "@lib/api/dnaFetch";
+//   const reviews = await dnaFetch<Paginated<Review>>(
+//     `/products/${slug}/reviews`,
+//     { query: { channel: "retail", rating: [5, 4] }, auth: "optional" }
+//   );
 
 // Mutation hook with cache invalidation
 export const useUpdateResource = () => {
@@ -241,7 +255,7 @@ drop the prefix and are read only in `pages/api/*` or `lib/server/*`:
 ### Adding a New Component
 
 1. Create folder: `components/ComponentName/`
-2. Add files: `ComponentName.tsx`, `ComponentName.styles.tsx`, `types/index.d.ts`, `index.ts`
+2. Add files: `ComponentName.tsx`, `types/index.d.ts`, `index.ts` (style with Tailwind classes and `components/ui` primitives)
 3. Export from `components/components.ts` or `components/index.ts`
 4. Use barrel exports for cleaner imports
 
@@ -424,7 +438,8 @@ if (response.isSuccess()) {
 
 - Do not upgrade or replace the SDK.
 - Do not bypass `.isSuccess()`/`.isFail()` pattern.
-- Do not use raw fetch or axios for Spree API calls—always use the SDK.
+- Do not use raw fetch or axios for Spree storefront API calls—always use the SDK.
+- For dna-admin's custom `/api/v1/*` endpoints (not covered by the SDK), use `lib/api/dnaFetch.ts` rather than hand-built `fetch` headers.
 
 ### Store Info
 

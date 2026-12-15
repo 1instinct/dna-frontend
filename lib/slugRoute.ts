@@ -26,6 +26,8 @@ export const RESERVED_SLUGS = [
   "update-password",
   "category",
   "tag",
+  "review",
+  "reviews",
   "api",
   "admin",
   "tv",

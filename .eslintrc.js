@@ -63,6 +63,11 @@ module.exports = {
       // which the DOM-oriented rule doesn't know.
       files: ["components/shared/ThreeViewer/**/*.tsx"],
       rules: { "react/no-unknown-property": "off" }
+    },
+    {
+      // Plain Node scripts (CommonJS), run with `node`, not bundled.
+      files: ["e2e/**/*.js"],
+      rules: { "@typescript-eslint/no-var-requires": "off" }
     }
   ]
 };
