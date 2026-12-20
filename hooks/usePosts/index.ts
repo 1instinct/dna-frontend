@@ -1,16 +1,37 @@
-import ky from "ky-universal";
 import { useQuery } from "react-query";
+import { QueryKeys } from "../queryKeys";
+import {
+  Post,
+  PostNotFoundError,
+  PostsPage,
+  PostsQuery,
+  fetchPost,
+  fetchPosts
+} from "../../lib/posts";
 
-const fetchPosts = async (limit = 10) => {
-  const parsed: any[] = await ky(
-    "https://jsonplaceholder.typicode.com/posts"
-  ).json();
-  const result = parsed.filter((x) => x.id <= limit);
-  return result;
-};
+// Live posts from dna-admin, newest first (lib/posts fetchPosts).
+const usePosts = (query: PostsQuery = {}) =>
+  useQuery<PostsPage, Error>(
+    [QueryKeys.POSTS, query],
+    () => fetchPosts(query),
+    {
+      keepPreviousData: true,
+      staleTime: 60000
+    }
+  );
 
-const usePosts = (limit: number) => {
-  return useQuery(["posts", limit], () => fetchPosts(limit));
-};
+// One post by slug, or by its private preview token (never cached).
+const usePost = (slug: string, preview?: string) =>
+  useQuery<Post, Error>(
+    [QueryKeys.POST, slug, preview || null],
+    () => fetchPost(slug, { preview }),
+    {
+      enabled: Boolean(slug || preview),
+      staleTime: preview ? 0 : 60000,
+      cacheTime: preview ? 0 : 300000,
+      retry: (count, error) =>
+        !(error instanceof PostNotFoundError) && count < 2
+    }
+  );
 
-export { usePosts, fetchPosts };
+export { usePosts, usePost, fetchPosts, fetchPost };
