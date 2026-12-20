@@ -1,34 +1,54 @@
 import React, { useState } from "react";
+import Link from "next/link";
 import { usePosts } from "../../hooks/usePosts";
+import { formatPostDate, postPath } from "../../lib/posts";
+import { cn } from "../../lib/utils";
 import { PostListProps } from "./types";
 
-export const PostList: React.FC<PostListProps> = () => {
-  const [postCount, setPostCount] = useState(10);
-  const { data, isLoading, isFetching } = usePosts(postCount);
+// A compact list of the newest posts (title and date), for a sidebar or a homepage section.
+export const PostList: React.FC<PostListProps> = ({
+  limit = 5,
+  tag,
+  className
+}) => {
+  const [perPage, setPerPage] = useState(limit);
+  const { data, isLoading, isFetching, isError } = usePosts({ perPage, tag });
 
   if (isLoading) return <div role="status">Loading</div>;
+  if (isError || !data?.data.length) return null;
+
+  const more = data.meta.total_count > data.data.length && perPage < 50;
 
   return (
-    <section className="pb-5">
-      <ul className="m-0 p-0">
-        {data?.map((post, index) => (
-          <li key={post.id} className="mb-2.5 block">
-            <div className="flex items-center">
-              <span className="mr-1.5 text-sm">{index + 1}. </span>
-              {/* Posts have no page yet, so the title is text, not a link to "#". */}
-              <span className="mr-2.5 border-0 pb-0 text-sm">{post.title}</span>
-            </div>
+    <section className={cn("pb-5", className)}>
+      <ul className="m-0 list-none space-y-3 p-0">
+        {data.data.map((post) => (
+          <li key={post.id}>
+            <Link
+              href={postPath(post.slug)}
+              className="font-semibold hover:underline"
+            >
+              {post.title}
+            </Link>
+            {post.published_at ? (
+              <time
+                dateTime={post.published_at}
+                className="block text-sm text-muted-foreground"
+              >
+                {formatPostDate(post.published_at)}
+              </time>
+            ) : null}
           </li>
         ))}
       </ul>
-      {postCount <= 90 && (
+      {more && (
         <button
           type="button"
-          onClick={() => setPostCount(postCount + 10)}
+          onClick={() => setPerPage(Math.min(perPage + limit, 50))}
           disabled={isFetching}
-          className="before:mr-1.5 before:inline-block before:h-0 before:w-0 before:self-center before:border-x-[4px] before:border-t-[6px] before:border-x-transparent before:border-t-white before:content-['']"
+          className="mt-3 text-sm underline"
         >
-          {isFetching ? "Loading..." : "Show More"}
+          {isFetching ? "Loading..." : "Show more"}
         </button>
       )}
     </section>
